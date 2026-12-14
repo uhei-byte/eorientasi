@@ -31,9 +31,12 @@ test('XSS: index.html tiada skrip inline, atribut on*, atau style inline', () =>
   for (const s of sumber) assert.ok(!/^https?:/.test(s) || s === 'https://accounts.google.com/gsi/client', 'sumber luar tak dibenarkan: ' + s);
 });
 
-test('CSP dalam _headers: ketat, tiada unsafe-inline/unsafe-eval, hanya domain yang perlu', () => {
+test('CSP dalam _headers: skrip ketat (tiada unsafe-inline/unsafe-eval), hanya domain yang perlu', () => {
   const csp = /Content-Security-Policy:\s*(.+)/.exec(headers)[1];
-  assert.ok(!/unsafe-inline|unsafe-eval/.test(csp));
+  assert.ok(!/unsafe-eval/.test(csp));
+  assert.ok(!/unsafe-inline/.test(/script-src[^;]*/.exec(csp)[0]), 'skrip mesti kekal ketat');
+  // Butang Log Masuk Google menyuntik <style> dan atribut style; tanpa ini ia rosak pada laman sebenar.
+  assert.match(csp, /style-src 'self' 'unsafe-inline' https:\/\/accounts\.google\.com\/gsi\/style/);
   assert.match(csp, /script-src 'self' https:\/\/accounts\.google\.com\/gsi\/client(;|$)/);
   assert.match(csp, /default-src 'self'/);
   assert.match(csp, /frame-ancestors 'none'/);

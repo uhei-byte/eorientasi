@@ -75,7 +75,7 @@ Selepas ini, setiap perubahan yang dikomit ke GitHub diterbitkan secara automati
 
 ## Tahap E. Log masuk pertama dan tetapan
 
-22. Buka URL Netlify. Di bawah butang mesti tertulis **Sambungan ke server: OK (1.0)**. Log masuk dengan akaun yang menjalankan `setupSystem`.
+22. Buka URL Netlify. Butang **Log masuk dengan Google** mesti kelihatan kemas. Log masuk dengan akaun yang menjalankan `setupSystem`.
 23. **Pengguna > Tambah Pengguna**: tambah **seorang Admin kedua** (supaya sistem tidak terkunci) dan Pemerhati (contoh Tuan Madya).
 24. **Tetapan Wad**: semak nama hospital, semak 11 wad, dan untuk setiap wad klik **Ubah** untuk isi **Pegawai Bertanggungjawab** bagi tahun 2025 dan 2026. Nama ini tercetak pada borang.
 25. **Tetapan Alasan**: semak 9 alasan cadangan. Ubah atau nyahaktifkan mengikut amalan wad.
@@ -109,7 +109,7 @@ Selepas ini, setiap perubahan yang dikomit ke GitHub diterbitkan secara automati
 |--------|------------------------|
 | `Error 400: origin_mismatch` | URL Netlify belum ditambah di **Authorized JavaScript origins** (langkah 21), atau ada `/` di hujung. Tunggu beberapa minit. |
 | Butang Google tak muncul | Rangkaian menyekat `accounts.google.com`. Cuba rangkaian lain. |
-| "Sambungan ke server" gagal | `API_URL` dalam `config.js` salah, atau deployment bukan **Anyone**. Buka URL `/exec` terus (langkah 14). |
+| Log masuk gagal: "tak dapat menghubungi server" | `API_URL` dalam `config.js` salah, atau deployment bukan **Anyone**. Buka URL `/exec` terus (langkah 14). |
 | Kod backend baharu tak berkesan | Belum pilih **New version** semasa deploy. |
 | "Sistem belum dikonfigurasi" | `google_client_id` dalam tab `Tetapan` kosong (langkah 11). |
 | "Akses Ditolak" | E-mel belum ada dalam **Pengguna**, atau dinyahaktifkan. |
