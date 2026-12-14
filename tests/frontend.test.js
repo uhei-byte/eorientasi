@@ -46,10 +46,10 @@ test('CSP dalam _headers: ketat, tiada unsafe-inline/unsafe-eval, hanya domain y
   for (const p of ['X-Content-Type-Options: nosniff', 'X-Frame-Options: DENY', 'Referrer-Policy: no-referrer']) assert.ok(headers.includes(p), p);
 });
 
-test('config.js templat: tiada rahsia, hanya dua nilai awam yang kosong', () => {
+test('config.js: tiada rahsia, hanya dua nilai awam (kosong atau berbentuk betul)', () => {
   const c = baca('config.js');
-  assert.match(c, /API_URL:\s*''/);
-  assert.match(c, /GOOGLE_CLIENT_ID:\s*''/);
+  assert.match(c, /API_URL:\s*'(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)?'/);
+  assert.match(c, /GOOGLE_CLIENT_ID:\s*'([\w-]+\.apps\.googleusercontent\.com)?'/);
   assert.ok(!/secret|password|token|key\s*:/i.test(c.replace(/\/\/.*$/gm, '')));
 });
 
