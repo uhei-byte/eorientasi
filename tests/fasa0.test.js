@@ -108,13 +108,13 @@ test('setupSystem: tarikh ISO dan "=1+1" kekal teks (tak jadi Date / formula) pa
   const s = ss.getSheetByName('Pengguna');
   const iNama = g.SKEMA.Pengguna.indexOf('nama') + 1;
   const iCreated = g.SKEMA.Pengguna.indexOf('created_at') + 1;
-  s.getRange(5, iNama).setValue('=1+1');
+  s.getRange(5, iNama).setValue(g.sel_('=1+1'));
   s.getRange(5, iCreated).setValue('2026-01-02T03:04:05.000Z');
   assert.equal(s.nilai(5, iNama), '=1+1');
   assert.equal(s.nilai(5, iCreated), '2026-01-02T03:04:05.000Z');
-  // kawalan: tiruan memang tukar bila lajur BUKAN Plain Text (pastikan ujian ini bermakna)
-  s.getRange(5, 3 + 7).setValue('=1+1');
-  assert.ok(typeof s.nilai(5, 10) === 'object', 'tiruan patut menilai formula pada sel bukan Plain Text');
+  // kawalan: tanpa sel_(), Sheets menjalankan formula WALAUPUN sel Plain Text (disahkan pada Sheets sebenar)
+  s.getRange(5, iNama).setValue('=1+1');
+  assert.ok(typeof s.nilai(5, iNama) === 'object', 'tiruan patut menilai formula pada sel Plain Text');
 });
 
 test('setupSystem: dropdown role, agama, status_orientasi, aktif, is_deleted', () => {

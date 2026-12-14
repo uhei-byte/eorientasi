@@ -71,11 +71,12 @@ class MockSheet {
     Object.assign(this, { ss, name, data: [], maxRows: 1000, maxCols: 26, formats: new Map(), validations: [], frozenRows: 0, headerBold: false });
   }
   _parse(r, c, v) {
-    // Meniru Sheets: pada sel bukan Plain Text, teks tarikh jadi Date dan teks bermula '=' jadi formula.
-    if (typeof v === 'string' && this.formats.get(r + ',' + c) !== '@') {
-      if (/^\d{4}-\d{2}-\d{2}/.test(v)) return new Date(v);
-      if (v.startsWith('=')) return { formulaDijalankan: v };
-    }
+    if (typeof v !== 'string') return v;
+    // Disahkan pada Sheets sebenar (ujiSetup, 2026-12-14): teks bermula '=' jadi formula WALAUPUN sel Plain Text.
+    // ' di depan memaksa teks dan tidak disimpan. ss.kekalApostrof meniru kemungkinan ia disimpan juga.
+    if (v.startsWith("'")) return this.ss.kekalApostrof ? v : v.slice(1);
+    if (v.startsWith('=') || v.startsWith('+')) return { formulaDijalankan: v };
+    if (this.formats.get(r + ',' + c) !== '@' && /^\d{4}-\d{2}-\d{2}/.test(v)) return new Date(v);
     return v;
   }
   getName() { return this.name; }
@@ -169,6 +170,7 @@ function binaGlobal(opsi) {
     Logger: { log(m) { ctx.logs.push(String(m)); } },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
+      flush() {},
       newDataValidation() {
         const b = { rule: {} };
         b.requireValueInList = (list, dd) => { b.rule.list = list.slice(); b.rule.dropdown = dd; return b; };

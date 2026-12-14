@@ -359,3 +359,30 @@ test('LockService: setiap tulis pesakit gagal bersih bila kunci tak diperoleh', 
   assert.equal(JSON.stringify(tab(s, 'Pesakit')), sebelum);
   assert.equal(ok(s, 'pesakit.list', {}).jumlah, 1);
 });
+
+// Sheets sebenar menjalankan "=..." walaupun sel Plain Text. Uji kedua-dua kemungkinan tingkah laku ' di depan.
+for (const kekal of [false, true]) {
+  test('FORMULA: tiada sel dijalankan sebagai formula dalam mana-mana tab; teks dibaca semula sama (' + (kekal ? "Sheets simpan '" : "Sheets buang '") + ')', () => {
+    const s = sedia();
+    s.ss.kekalApostrof = kekal;
+    const nama = ["=1+1", "+1+1", "'PETIKAN", "@SUM(A1)"];
+    nama.forEach((n, i) => ok(s, 'pesakit.create', REKOD({ nama: n, mrn: 'F' + i, catatan: n })));
+    const id = ok(s, 'pesakit.list', {}).rekod.find((r) => r.mrn === 'F0').pesakit_id;
+    ok(s, 'pesakit.update', { pesakit_id: id, nama: '=3+3' }); // baris dibaca lalu ditulis semula
+    ok(s, 'pesakit.update', { pesakit_id: id, nama: '=3+3', catatan: "'satu" });
+    ok(s, 'wad.update', { kod: 'ICU', nama_paparan: '=1+1', pegawai: { 2025: "=HYPERLINK(\"x\")" } });
+    ok(s, 'wad.update', { kod: 'ICU', nama_paparan: '+1+2', pegawai: { 2025: '=4' } });
+    ok(s, 'hospital.update', { nama_hospital: '=1+1' });
+    ok(s, 'alasan.create', { nama: '=1+1', perlu_catatan: false });
+    ok(s, 'pengguna.create', { email: 'f@moh.gov.my', nama: '=1+1', role: 'PEMERHATI' });
+    for (const sheet of s.ss.sheets) {
+      sheet.data.forEach((baris, i) => (baris || []).forEach((v, j) => {
+        assert.ok(!(v && typeof v === 'object' && v.formulaDijalankan), sheet.name + ' baris ' + (i + 1) + ' lajur ' + (j + 1) + ': ' + JSON.stringify(v));
+      }));
+    }
+    const rekod = ok(s, 'pesakit.list', {}).rekod;
+    eq(rekod.map((r) => r.nama).sort(), ['=3+3', '+1+1', "'PETIKAN", '@SUM(A1)'].sort());
+    assert.equal(rekod.find((r) => r.mrn === 'F0').catatan, "'satu");
+    assert.equal(ok(s, 'wad.list').wad.find((w) => w.kod === 'ICU').nama_paparan, '+1+2');
+  });
+}

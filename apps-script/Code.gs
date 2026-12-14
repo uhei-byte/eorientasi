@@ -31,7 +31,8 @@ var SKEMA = {
 
 // Lajur berformat Plain Text. Wajib: tarikh_masuk, tarikh, mrn (BSD seksyen 6 langkah 2).
 // Tambahan (penguatan, bukan perubahan skema): semua lajur teks bebas dan tarikh/masa ISO,
-// supaya Sheets tak tukar "2026-01-02" kepada tarikh dan tak jalankan "=1+1" sebagai formula.
+// supaya Sheets tak tukar "2026-01-02" kepada tarikh atau buang sifar di depan MRN.
+// Format ini TIDAK menghalang formula: itu tugas sel_() pada setiap tulisan.
 var TEKS_BIASA = {
   Pengguna: ['email', 'nama', 'created_at', 'created_by', 'last_login'],
   Wad: ['kod', 'nama_paparan'],
@@ -104,11 +105,25 @@ function dapatkanSpreadsheet_() {
   return SpreadsheetApp.getActiveSpreadsheet();
 }
 
+/**
+ * WAJIB pada setiap nilai yang ditulis ke Sheet (BSD): Sheets menjalankan teks bermula "=" sebagai formula
+ * walaupun sel berformat Plain Text. Awalan ' memaksanya kekal teks, dan Sheets tidak menyimpan ' itu.
+ * Teks yang sememangnya bermula ' turut diawali supaya ' asalnya tidak hilang.
+ */
+function sel_(v) {
+  return typeof v === 'string' && /^[=+\-@']/.test(v) ? "'" + v : v;
+}
+
+/** Pasangan sel_() semasa membaca, sekiranya Sheets menyimpan juga ' yang ditambah. */
+function nilaiSel_(v) {
+  return typeof v === 'string' && /^'[=+\-@']/.test(v) ? v.slice(1) : v;
+}
+
 /** Baca semua baris data (tanpa header) sebagai array nilai mentah. */
 function bacaBarisMentah_(sheet, bilLajur) {
   var akhir = sheet.getLastRow();
   if (akhir < 2) return [];
-  return sheet.getRange(2, 1, akhir - 1, bilLajur).getValues();
+  return sheet.getRange(2, 1, akhir - 1, bilLajur).getValues().map(function (r) { return r.map(nilaiSel_); });
 }
 
 /** Tambah satu baris di hujung tab, dengan format Plain Text dikekalkan pada lajur teks. */
@@ -120,7 +135,7 @@ function tambahBaris_(sheet, namaTab, baris) {
   for (var i = 0; i < n; i++) {
     if (teks.indexOf(SKEMA[namaTab][i]) >= 0) sheet.getRange(r, i + 1).setNumberFormat('@');
   }
-  sheet.getRange(r, 1, 1, n).setValues([baris]);
+  sheet.getRange(r, 1, 1, n).setValues([baris.map(sel_)]);
   return r;
 }
 
@@ -133,7 +148,7 @@ function tambahBanyakBaris_(sheet, namaTab, senarai) {
   (TEKS_BIASA[namaTab] || []).forEach(function (lajur) {
     sheet.getRange(r, indeksLajur_(namaTab, lajur) + 1, senarai.length, 1).setNumberFormat('@');
   });
-  sheet.getRange(r, 1, senarai.length, SKEMA[namaTab].length).setValues(senarai);
+  sheet.getRange(r, 1, senarai.length, SKEMA[namaTab].length).setValues(senarai.map(function (b) { return b.map(sel_); }));
 }
 
 // ============================================================================
@@ -251,7 +266,7 @@ function pastikanFolderBackup_(ss, lap) {
   }
   var iter = DriveApp.getFoldersByName(NAMA_FOLDER_BACKUP);
   var folder = iter.hasNext() ? iter.next() : DriveApp.createFolder(NAMA_FOLDER_BACKUP);
-  sheet.getRange(posisi + 2, 2).setValue(folder.getId());
+  sheet.getRange(posisi + 2, 2).setValue(sel_(folder.getId()));
   lap.seed.push('Folder backup ' + folder.getId());
 }
 
@@ -354,16 +369,25 @@ function ujiSetup() {
   var trig = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'backupMingguan'; });
   rekod('Trigger backup mingguan dipasang', trig.length === 1, trig.length + ' trigger');
 
-  // Uji pada Sheets sebenar: sel Plain Text mesti simpan "=1+1" sebagai teks (perlindungan formula injection).
+  // Uji pada Sheets sebenar, melalui cara tulis yang sama dengan sistem: teks mesti kekal teks.
   var lama = ss.getSheetByName('_ujian_formula');
   if (lama) ss.deleteSheet(lama);
   var sementara = ss.insertSheet('_ujian_formula');
   try {
-    var sel = sementara.getRange(1, 1);
-    sel.setNumberFormat('@');
-    sel.setValue('=1+1');
-    var selamat = sel.getFormula() === '' && String(sel.getValue()) === '=1+1';
-    rekod('Teks "=1+1" tidak dijalankan sebagai formula', selamat, selamat ? '' : 'JANGAN teruskan, maklumkan pembangun');
+    var contoh = ['=1+1', '+1+1', '-2+3', '@SUM(A1)', "'petikan", '00123', '2026-01-02'];
+    var julat = sementara.getRange(1, 1, 1, contoh.length);
+    julat.setNumberFormat('@');
+    julat.setValues([contoh.map(sel_)]);
+    SpreadsheetApp.flush();
+    var rosak = [];
+    contoh.forEach(function (asal, i) {
+      var sel = sementara.getRange(1, i + 1);
+      var formula = sel.getFormula();
+      var balik = nilaiSel_(sel.getValue());
+      if (formula !== '' || balik !== asal) rosak.push(asal + ' jadi ' + (formula ? 'formula ' + formula : typeof balik + ' ' + balik));
+    });
+    rekod('Teks seperti "=1+1", "00123" dan tarikh kekal teks', rosak.length === 0,
+      rosak.length ? 'JANGAN teruskan, maklumkan pembangun: ' + rosak.join('; ') : '');
   } finally {
     ss.deleteSheet(sementara);
   }
@@ -484,7 +508,7 @@ function awamPengguna_(u) {
 
 function tulisBarisPengguna_(u) {
   var sheet = dapatkanSpreadsheet_().getSheetByName('Pengguna');
-  sheet.getRange(u._baris, 1, 1, SKEMA.Pengguna.length).setValues([[u.email, u.nama, u.role, u.aktif, u.created_at, u.created_by, u.last_login]]);
+  sheet.getRange(u._baris, 1, 1, SKEMA.Pengguna.length).setValues([[u.email, u.nama, u.role, u.aktif, u.created_at, u.created_by, u.last_login].map(sel_)]);
 }
 
 // ============================================================================
@@ -831,7 +855,7 @@ function aksiWadUpdate_(payload, ctx) {
   if (aktif !== lama.aktif) ubah.push('aktif ' + String(lama.aktif).toUpperCase() + ' -> ' + String(aktif).toUpperCase());
 
   var sheetWad = dapatkanSpreadsheet_().getSheetByName('Wad');
-  if (ubah.length) sheetWad.getRange(lama._baris, 1, 1, SKEMA.Wad.length).setValues([[lama.kod, namaPaparan, lama.susunan, aktif]]);
+  if (ubah.length) sheetWad.getRange(lama._baris, 1, 1, SKEMA.Wad.length).setValues([[lama.kod, namaPaparan, lama.susunan, aktif].map(sel_)]);
 
   var sheetPegawai = dapatkanSpreadsheet_().getSheetByName('PegawaiWad');
   var barisDibuang = [];
@@ -850,7 +874,7 @@ function aksiWadUpdate_(payload, ctx) {
       ubah.push('pegawai ' + tahun + ' ditambah');
     } else {
       if (padan[0].nama_pegawai !== nama) {
-        sheetPegawai.getRange(padan[0]._baris, indeksLajur_('PegawaiWad', 'nama_pegawai') + 1).setValue(nama);
+        sheetPegawai.getRange(padan[0]._baris, indeksLajur_('PegawaiWad', 'nama_pegawai') + 1).setValue(sel_(nama));
         ubah.push('pegawai ' + tahun + ' diubah');
       }
       padan.slice(1).forEach(function (p) { barisDibuang.push(p._baris); }); // buang pendua (suntingan manual)
@@ -880,7 +904,7 @@ function aksiHospitalUpdate_(payload, ctx) {
   var baris = bacaBarisMentah_(sheet, 2);
   var jumpa = false;
   for (var i = 0; i < baris.length && !jumpa; i++) {
-    if (String(baris[i][0]) === 'nama_hospital') { sheet.getRange(i + 2, 2).setValue(nama); jumpa = true; }
+    if (String(baris[i][0]) === 'nama_hospital') { sheet.getRange(i + 2, 2).setValue(sel_(nama)); jumpa = true; }
   }
   if (!jumpa) tambahBaris_(sheet, 'Tetapan', ['nama_hospital', nama]);
   _tetapanCache = null;
@@ -953,7 +977,7 @@ function aksiAlasanUpdate_(payload, ctx) {
   if (baru.aktif) pastikanNamaAlasanUnik_(senarai, baru.nama, baru.alasan_id);
 
   dapatkanSpreadsheet_().getSheetByName('Alasan').getRange(lama._baris, 1, 1, SKEMA.Alasan.length)
-    .setValues([[baru.alasan_id, baru.nama, baru.perlu_catatan, baru.susunan, baru.aktif]]);
+    .setValues([[baru.alasan_id, baru.nama, baru.perlu_catatan, baru.susunan, baru.aktif].map(sel_)]);
   auditTulis_(ctx.pengguna.email, 'ALASAN_UBAH', 'Alasan', baru.alasan_id, ubah.join('; '));
   return { alasan: baru, diubah: true };
 }
@@ -1151,7 +1175,7 @@ function tulisBarisPesakit_(p) {
   TEKS_BIASA.Pesakit.forEach(function (lajur) {
     sheet.getRange(p._baris, indeksLajur_('Pesakit', lajur) + 1).setNumberFormat('@');
   });
-  sheet.getRange(p._baris, 1, 1, SKEMA.Pesakit.length).setValues([SKEMA.Pesakit.map(function (k) { return p[k]; })]);
+  sheet.getRange(p._baris, 1, 1, SKEMA.Pesakit.length).setValues([SKEMA.Pesakit.map(function (k) { return sel_(p[k]); })]);
 }
 
 function awamPesakit_(p, petaAlasan) {
@@ -1813,7 +1837,7 @@ function tulisTetapan_(kunci, nilai) {
   var baris = bacaBarisMentah_(sheet, 2);
   for (var i = 0; i < baris.length; i++) {
     if (String(baris[i][0]) === kunci) {
-      sheet.getRange(i + 2, 2).setNumberFormat('@').setValue(nilai);
+      sheet.getRange(i + 2, 2).setNumberFormat('@').setValue(sel_(nilai));
       _tetapanCache = null;
       return;
     }

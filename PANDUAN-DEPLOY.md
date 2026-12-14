@@ -39,7 +39,7 @@ Anda tidak perlu memasang apa-apa pada komputer. Semua dibuat dalam pelayar.
    - Selepas siap, klik **Publish app** supaya pengguna tidak perlu didaftar sebagai "Test user". Skop asas (e-mel, profil) tidak memerlukan semakan Google. Siapa boleh guna sistem tetap ditentukan oleh senarai **Pengguna** dalam sistem.
 10. **Credentials > Create credentials > OAuth client ID** (antara muka baharu: **Clients > Create client**). Application type **Web application**, nama `e-Orientasi HMI web`. Biarkan **Authorized JavaScript origins** kosong dahulu (langkah 21). Klik **Create** dan **salin Client ID** (berakhir `.apps.googleusercontent.com`). Client secret tidak diperlukan.
 11. Kembali ke Sheet, tab **`Tetapan`**. Pada baris `google_client_id`, lajur `nilai`, tampal Client ID, tekan Enter.
-12. Kembali ke Apps Script, pilih fungsi **`ujiSetup`** > **Run**. Semua baris mesti **LULUS**, termasuk `Teks "=1+1" tidak dijalankan sebagai formula`, dan diakhiri **UJI SETUP: SEMUA LULUS**. Jika ada yang GAGAL, berhenti dan tangkap skrin log.
+12. Kembali ke Apps Script, pilih fungsi **`ujiSetup`** > **Run**. Semua baris mesti **LULUS**, termasuk `Teks seperti "=1+1", "00123" dan tarikh kekal teks`, dan diakhiri **UJI SETUP: SEMUA LULUS**. Jika ada yang GAGAL, berhenti dan tangkap skrin log.
 
 ## Tahap C. Terbitkan API (Web App)
 
