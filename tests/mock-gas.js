@@ -58,6 +58,7 @@ class MockRange {
   }
   setValue(v) { return this.setValues([[v]].map((row) => row)); }
   setFontWeight() { if (this.r === 1) this.sheet.headerBold = true; return this; }
+  getFormula() { const v = this.sheet.nilai ? this.getValue() : ''; return v && typeof v === 'object' && v.formulaDijalankan ? v.formulaDijalankan : ''; }
   setNumberFormat(fmt) {
     for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sheet.formats.set((this.r + i) + ',' + (this.c + j), fmt);
     return this;

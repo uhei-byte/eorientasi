@@ -1,5 +1,5 @@
 'use strict';
-/* e-Orientasi HMI - frontend (FASA 3: S-01, S-05 Senarai Pesakit, S-06 Entri Pantas, S-08, S-09, S-10, S-12).
+/* e-Orientasi HMI - frontend (skrin S-01 hingga S-12).
    Peraturan keselamatan (TRD seksyen 6): semua data pengguna dipapar dengan textContent / createTextNode,
    tiada innerHTML. Role hanya menyorok menu; server yang menolak sebenarnya. */
 (function () {
@@ -8,7 +8,7 @@
   var KUNCI_TOKEN = 'hmi_token';
 
   // draf: diisi oleh Entri Pantas supaya rekod belum disimpan tidak hilang tanpa amaran (dalam memori sahaja).
-  var state = { token: null, pengguna: null, idleMinit: 30, idleTimer: null, gisSedia: false, apiAkhir: 0, draf: null };
+  var state = { pilihanBorang: null, tapisPesakit: null, token: null, pengguna: null, idleMinit: 30, idleTimer: null, gisSedia: false, apiAkhir: 0, draf: null };
 
   // ------------------------------------------------------------------ DOM pembantu
   function h(tag, attrs) {
@@ -214,18 +214,18 @@
   var SEMUA = ['ADMIN', 'PEMERHATI'];
   var ADMIN = ['ADMIN'];
   var MENU = [
-    { id: 'dashboard', label: 'Dashboard', ikon: 'layout-dashboard', roles: SEMUA, skrin: 'S-02', fasa: 6 },
-    { id: 'borang-bulanan', label: 'Borang Bulanan', ikon: 'calendar-days', roles: SEMUA, skrin: 'S-03', fasa: 4 },
-    { id: 'borang-tahunan', label: 'Borang Tahunan', ikon: 'calendar-range', roles: SEMUA, skrin: 'S-04', fasa: 4 },
+    { id: 'dashboard', label: 'Dashboard', ikon: 'layout-dashboard', roles: SEMUA, skrin: 'S-02', paparan: paparDashboard },
+    { id: 'borang-bulanan', label: 'Borang Bulanan', ikon: 'calendar-days', roles: SEMUA, skrin: 'S-03', paparan: paparBorangBulanan },
+    { id: 'borang-tahunan', label: 'Borang Tahunan', ikon: 'calendar-range', roles: SEMUA, skrin: 'S-04', paparan: paparBorangTahunan },
     { kumpulan: 'Data pesakit', roles: ADMIN },
     { id: 'pesakit', label: 'Senarai Pesakit', ikon: 'list', roles: ADMIN, skrin: 'S-05', fasa: 3, paparan: paparPesakit },
     { id: 'entri-pantas', label: 'Entri Pantas', ikon: 'zap', roles: ADMIN, skrin: 'S-06', fasa: 3, paparan: paparEntriPantas },
-    { id: 'import', label: 'Import Data', ikon: 'upload', roles: ADMIN, skrin: 'S-07', fasa: 5 },
+    { id: 'import', label: 'Import Data', ikon: 'upload', roles: ADMIN, skrin: 'S-07', paparan: paparImport },
     { kumpulan: 'Tetapan', roles: ADMIN },
     { id: 'tetapan-wad', label: 'Tetapan Wad', ikon: 'building-2', roles: ADMIN, skrin: 'S-08', fasa: 2, paparan: paparTetapanWad },
     { id: 'tetapan-alasan', label: 'Tetapan Alasan', ikon: 'list-checks', roles: ADMIN, skrin: 'S-09', fasa: 2, paparan: paparTetapanAlasan },
     { id: 'pengguna', label: 'Pengguna', ikon: 'users', roles: ADMIN, skrin: 'S-10', fasa: 1, paparan: paparPengguna },
-    { id: 'audit', label: 'Audit dan Backup', ikon: 'history', roles: ADMIN, skrin: 'S-11', fasa: 7 }
+    { id: 'audit', label: 'Audit dan Backup', ikon: 'history', roles: ADMIN, skrin: 'S-11', paparan: paparAudit }
   ];
 
   function menuUntuk(role) { return MENU.filter(function (m) { return m.roles.indexOf(role) >= 0; }); }
@@ -286,25 +286,10 @@
     var dalam = document.getElementById('kandungan-dalam');
     document.title = m.label + ' | e-Orientasi HMI';
     state.draf = null; // skrin baharu dilukis: draf lama (jika ada) sudah tiada
-    if (m.paparan) m.paparan(dalam);
-    else paparBelumDibina(dalam, m);
+    buangCarta();
+    m.paparan(dalam);
     var k = document.getElementById('kandungan');
     if (k) k.focus({ preventScroll: true });
-  }
-
-  function paparBelumDibina(dalam, m) {
-    var isi = [
-      h('div', { class: 'kepala-halaman' }, h('div', null, h('h1', { teks: m.label }), h('p', { class: 'muted', teks: 'Skrin ' + m.skrin }))),
-      h('div', { class: 'kad kad-kosong' }, ikon('clock'), h('p', { teks: 'Skrin ini dibina dalam Fasa ' + m.fasa + '.' }))
-    ];
-    if (m.id === 'dashboard') {
-      isi.splice(1, 0, h('div', { class: 'kad' },
-        h('h2', { teks: 'Selamat datang, ' + state.pengguna.nama }),
-        h('p', { class: 'muted', teks: state.pengguna.role === 'ADMIN'
-          ? 'Anda log masuk sebagai Admin. Menu di sebelah kiri menunjukkan semua bahagian sistem.'
-          : 'Anda log masuk sebagai Pemerhati. Anda boleh melihat Dashboard dan borang (angka sahaja, tanpa nama atau MRN pesakit).' })));
-    }
-    dalam.replaceChildren.apply(dalam, isi);
   }
 
   // ------------------------------------------------------------------ Modal (fokus terkunci, Esc tutup)
@@ -1099,6 +1084,15 @@
         f.input.addEventListener('change', function () { halaman = 1; muat(); });
       });
       wadah.replaceChildren(borang, hasil);
+      var pra = state.tapisPesakit;
+      state.tapisPesakit = null;
+      if (pra) {
+        fWad.input.value = pra.wad_kod;
+        fBulan.input.value = pra.bulan;
+        fTahun.input.appendChild(h('option', { value: pra.tahun, teks: pra.tahun }));
+        fTahun.input.value = pra.tahun;
+        fStatus.input.value = pra.status;
+      }
       muat();
     }
 
@@ -1172,6 +1166,719 @@
       data = d;
       btnTambah.disabled = false;
       bina();
+    });
+  }
+
+  // ------------------------------------------------------------------ Pembantu fail
+  var skripDimuat = {};
+  /** Muat pustaka tempatan hanya bila perlu (ExcelJS dan Chart.js besar). */
+  function muatSkrip(src) {
+    if (!skripDimuat[src]) {
+      skripDimuat[src] = new Promise(function (ok, gagal) {
+        var s = h('script', { src: src });
+        s.onload = function () { ok(); };
+        s.onerror = function () { delete skripDimuat[src]; s.remove(); gagal(new Error('Tak dapat memuatkan ' + src)); };
+        document.head.appendChild(s);
+      });
+    }
+    return skripDimuat[src];
+  }
+
+  function muatTurun(namaFail, buffer) {
+    var url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    var a = h('a', { href: url, download: namaFail });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+
+  function pilihanNombor(senarai) { return senarai.map(function (n) { return [String(n), String(n)]; }); }
+  function pilihanBulan() { return NAMA_BULAN.map(function (b, i) { return [String(i + 1), b]; }); }
+  function dua(n) { return Number(n).toFixed(2); }
+
+  // ------------------------------------------------------------------ S-03 dan S-04 Borang KKM (F-07, F-08, F-10)
+  var LAJUR_KKM = {
+    tarikh: 'TARIKH',
+    bulan: 'BULAN',
+    dimasukkan: 'BILANGAN PESAKIT ISLAM DIMASUKKAN KE WAD',
+    tidak: 'BILANGAN PESAKIT ISLAM YANG TIDAK DIBERIKAN ORIENTASI',
+    alasan: 'ALASAN ORIENTASI TIDAK DIBERIKAN',
+    diberi: 'BILANGAN PESAKIT ISLAM YANG DIBERIKAN ORIENTASI',
+    peratus: '% HARIAN'
+  };
+
+  /** Bentuk borang yang sama dipakai oleh paparan, cetak dan Excel supaya ketiga-tiganya tak boleh berbeza. */
+  function modelBorang(d, jenis) {
+    var bulanan = jenis === 'bulanan';
+    return {
+      tajuk: bulanan ? 'ORIENTASI HOSPITAL MESRA IBADAH' : 'RUMUSAN ORIENTASI HOSPITAL MESRA IBADAH',
+      kepala: [['HOSPITAL', d.hospital], ['WAD', d.wad_nama], ['BULAN', d.bulan_teks], ['PEGAWAI BERTANGGUNGJAWAB', d.pegawai]],
+      lajur: bulanan
+        ? [LAJUR_KKM.tarikh, LAJUR_KKM.dimasukkan, LAJUR_KKM.tidak, LAJUR_KKM.alasan, LAJUR_KKM.diberi, LAJUR_KKM.peratus]
+        : [LAJUR_KKM.bulan, LAJUR_KKM.dimasukkan, LAJUR_KKM.tidak, LAJUR_KKM.diberi, LAJUR_KKM.peratus],
+      bulanan: bulanan,
+      baris: d.baris.map(function (b) {
+        return { label: bulanan ? b.hari : b.bulan, dimasukkan: b.dimasukkan, tidak: b.tidak_diberi,
+          alasan: bulanan ? (b.alasan.join(', ') || 0) : null, diberi: b.diberi, peratus: b.peratus };
+      }),
+      jumlah: { dimasukkan: d.jumlah.dimasukkan, tidak: d.jumlah.tidak_diberi,
+        alasan: bulanan ? (d.jumlah.alasan.join(', ') || 0) : null, diberi: d.jumlah.diberi, peratus: d.jumlah.peratus }
+    };
+  }
+
+  function lukisBorang(m) {
+    function baris(label, x, kelas) {
+      return h('tr', { class: kelas },
+        h('td', { teks: String(label) }),
+        h('td', { teks: String(x.dimasukkan) }),
+        h('td', { teks: String(x.tidak) }),
+        m.bulanan ? h('td', { class: x.alasan ? 'sel-sebab' : null, teks: String(x.alasan) }) : null,
+        h('td', { teks: String(x.diberi) }),
+        h('td', { class: 'sel-peratus', teks: dua(x.peratus) }));
+    }
+    return h('div', { class: 'borang-bekas' },
+      h('div', { class: 'borang-kkm ' + (m.bulanan ? 'bulanan' : 'tahunan') },
+        h('div', { class: 'borang-tajuk', teks: m.tajuk }),
+        h('table', { class: 'borang-kepala' }, h('tbody', null, m.kepala.map(function (k) {
+          return h('tr', null, h('th', { scope: 'row', teks: k[0] }), h('td', { class: 'titik', teks: ':' }), h('td', { class: 'nilai', teks: k[1] || '' }));
+        }))),
+        h('table', { class: 'borang-jadual', 'aria-label': m.tajuk },
+          h('thead', null, h('tr', null, m.lajur.map(function (t) { return h('th', { scope: 'col', teks: t }); }))),
+          h('tbody', null,
+            m.baris.map(function (x) { return baris(x.label, x); }),
+            baris('JUMLAH', m.jumlah, 'jumlah')))));
+  }
+
+  /** Excel mengikut susun atur fail asal KKM: lajur, sel bercantum, Arial 10, sempadan nipis, % 0.00. */
+  function eksportExcel(m, namaHelaian, namaFail) {
+    return muatSkrip('lib/exceljs.min.js').then(function () {
+      var wb = new window.ExcelJS.Workbook();
+      var ws = wb.addWorksheet(namaHelaian, { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1,
+        horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } } });
+      var lebar = m.bulanan ? [20.7, 20.7, 3, 18, 20.7, 20.7, 20.7] : [25.7, 25.7, 3.7, 22.7, 25.7, 25.7];
+      lebar.forEach(function (w, i) { ws.getColumn(i + 1).width = w; });
+      var akhir = m.bulanan ? 'G' : 'F';
+      var nipis = { style: 'thin' };
+      var sempadan = { top: nipis, left: nipis, bottom: nipis, right: nipis };
+      function fon(tebal, nama) { return { name: nama || 'Arial', size: 10, bold: !!tebal }; }
+      function sel(alamat, nilai, gaya) {
+        var c = ws.getCell(alamat);
+        if (nilai !== undefined) c.value = nilai;
+        c.font = gaya.fon || fon(false);
+        c.alignment = gaya.jajar || { horizontal: 'center', vertical: 'middle', wrapText: true };
+        if (gaya.kotak) c.border = sempadan;
+        if (gaya.format) c.numFmt = gaya.format;
+      }
+
+      ws.mergeCells('A1:' + akhir + '1');
+      sel('A1', m.tajuk, { fon: fon(true) });
+      var kiri = { vertical: 'middle' };
+      m.kepala.forEach(function (k, i) {
+        var r = 3 + i;
+        sel('A' + r, k[0], { jajar: kiri });
+        sel('C' + r, ':', { jajar: kiri });
+        sel('D' + r, k[1] || '', { fon: fon(true), jajar: kiri });
+      });
+
+      // Lajur: A label, B dimasukkan, C:D tidak diberi, [E alasan], diberi, %
+      var huruf = m.bulanan ? ['A', 'B', 'C', 'E', 'F', 'G'] : ['A', 'B', 'C', 'E', 'F'];
+      m.lajur.forEach(function (t, i) {
+        var h1 = huruf[i];
+        var julat = h1 === 'C' ? 'C9:D13' : h1 + '9:' + h1 + '13';
+        ws.mergeCells(julat);
+        sel(h1 + '9', t, { fon: fon(true), kotak: true });
+        for (var r = 9; r <= 13; r++) { ws.getCell(h1 + r).border = sempadan; if (h1 === 'C') ws.getCell('D' + r).border = sempadan; }
+      });
+
+      var hDiberi = m.bulanan ? 'F' : 'E';
+      var hPeratus = m.bulanan ? 'G' : 'F';
+      function tulisBaris(r, label, x, tebal, formula) {
+        var f = { fon: fon(tebal), kotak: true };
+        ws.mergeCells('C' + r + ':D' + r);
+        sel('A' + r, label, f);
+        sel('B' + r, formula ? { formula: formula('B'), result: x.dimasukkan } : x.dimasukkan, f);
+        sel('C' + r, formula ? { formula: formula('C'), result: x.tidak } : x.tidak, f);
+        ws.getCell('D' + r).border = sempadan;
+        if (m.bulanan) sel('E' + r, x.alasan, f);
+        sel(hDiberi + r, formula ? { formula: formula(hDiberi), result: x.diberi } : x.diberi, f);
+        sel(hPeratus + r, x.dimasukkan ? { formula: 'SUM(' + hDiberi + r + '*100)/B' + r, result: x.peratus } : 0,
+          { fon: fon(true, 'Tahoma'), kotak: true, format: '0.00' });
+      }
+      var mula = 14;
+      m.baris.forEach(function (x, i) { tulisBaris(mula + i, x.label, x, false); });
+      var tamat = mula + m.baris.length - 1;
+      tulisBaris(tamat + 1, 'JUMLAH', m.jumlah, true, function (lajur) { return 'SUM(' + lajur + mula + ':' + lajur + tamat + ')'; });
+
+      return wb.xlsx.writeBuffer();
+    }).then(function (buf) { muatTurun(namaFail, buf); });
+  }
+
+  /** Kecilkan borang semasa cetak jika lebih tinggi daripada satu halaman A4 landscape (margin 10mm). */
+  function muatSatuHalaman() {
+    var b = document.querySelector('.borang-kkm');
+    if (!b) return;
+    // Ukur pada lebar cetak (277mm), bukan lebar skrin.
+    b.style.zoom = '';
+    b.style.width = '277mm';
+    b.style.maxWidth = 'none';
+    var maks = 188 * 96 / 25.4;
+    if (b.offsetHeight > maks) b.style.zoom = String(Math.floor(maks / b.offsetHeight * 1000) / 1000);
+  }
+  window.addEventListener('beforeprint', muatSatuHalaman);
+  window.addEventListener('afterprint', function () { var b = document.querySelector('.borang-kkm'); if (b) b.style.zoom = b.style.width = b.style.maxWidth = ''; });
+
+  function paparBorang(dalam, jenis) {
+    var bulanan = jenis === 'bulanan';
+    var wadah = h('div');
+    dalam.replaceChildren(
+      kepalaHalaman(bulanan ? 'Borang Bulanan' : 'Borang Tahunan',
+        bulanan ? 'Borang harian satu wad bagi satu bulan.' : 'Rumusan Januari hingga Disember bagi satu wad atau semua wad.'),
+      wadah);
+    muatSkrin(wadah, 'borang.pilihan', function (p) {
+      var pra = state.pilihanBorang || {};
+      state.pilihanBorang = null;
+      var lalai = p.terkini || { tahun: p.tahun_semasa, bulan: p.bulan_semasa };
+      var pilihanWadBorang = p.wad.map(function (w) { return [w.kod, w.kod + ' - ' + w.nama_paparan]; });
+      if (!bulanan) pilihanWadBorang.push(['SEMUA', 'Semua wad (keseluruhan)']);
+      var tahun = p.tahun_ada.slice();
+      var tahunPilih = pra.tahun || lalai.tahun;
+      if (tahun.indexOf(tahunPilih) < 0) tahun.push(tahunPilih);
+      var fWad = medan('b-wad', 'Wad', { pilihan: pilihanWadBorang, nilai: pra.wad_kod || p.wad[0].kod });
+      var fBulan = bulanan ? medan('b-bulan', 'Bulan', { pilihan: pilihanBulan(), nilai: String(pra.bulan || lalai.bulan) }) : null;
+      var fTahun = medan('b-tahun', 'Tahun', { pilihan: pilihanNombor(tahun), nilai: String(tahunPilih) });
+      var model = null, data = null, urutan = 0;
+      var btnCetak = h('button', { type: 'button', class: 'btn btn-sekunder', id: 'btn-cetak', disabled: true, onclick: function () { window.print(); } }, ikon('printer'), h('span', { teks: 'Cetak / PDF' }));
+      var btnExcel = h('button', { type: 'button', class: 'btn', id: 'btn-excel', disabled: true, onclick: function () {
+        btnExcel.disabled = true;
+        var nama = (bulanan ? 'Borang HMI ' : 'Rumusan HMI ') + data.wad_kod + ' ' + data.bulan_teks.replace(' HINGGA ', '-') + '.xlsx';
+        eksportExcel(model, bulanan ? data.bulan_teks.split(' ')[0] : 'RUMUSAN', nama)
+          .catch(function () { toast('Tak dapat menjana fail Excel. Cuba lagi.', 'ralat'); })
+          .then(function () { btnExcel.disabled = false; });
+      } }, ikon('download'), h('span', { teks: 'Muat turun Excel' }));
+      var amaran = h('div', { class: 'jangan-cetak' });
+      var hasil = h('div', { 'aria-live': 'polite' });
+      var tapis = h('div', { class: 'kad jarak-bawah baris-borang jangan-cetak' }, fWad.el, fBulan && fBulan.el, fTahun.el,
+        h('div', { class: 'kumpulan-butang' }, btnCetak, btnExcel));
+      wadah.replaceChildren(tapis, amaran, hasil);
+
+      function muat() {
+        var nombor = ++urutan;
+        btnCetak.disabled = btnExcel.disabled = true;
+        hasil.replaceChildren(h('div', { class: 'kad' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
+        amaran.replaceChildren();
+        var minta = { wad_kod: fWad.input.value, tahun: Number(fTahun.input.value) };
+        if (bulanan) minta.bulan = Number(fBulan.input.value);
+        api(bulanan ? 'borangBulanan' : 'borangTahunan', minta).then(function (d) {
+          if (nombor !== urutan) return;
+          data = d;
+          model = modelBorang(d, jenis);
+          hasil.replaceChildren(lukisBorang(model));
+          btnCetak.disabled = btnExcel.disabled = false;
+          if (d.belum_ditetapkan) {
+            var pautan = state.pengguna.role === 'ADMIN' ? h('a', { href: '#/pesakit', onclick: function () {
+              state.tapisPesakit = { wad_kod: d.wad_kod === 'SEMUA' ? '' : d.wad_kod, tahun: String(d.tahun), bulan: bulanan ? String(d.bulan) : '', status: 'Belum Ditetapkan' };
+            } }, 'Lihat rekod') : null;
+            amaran.appendChild(h('div', { class: 'banner banner-amaran', role: 'alert' }, ikon('triangle-alert'),
+              h('span', null, d.belum_ditetapkan + ' rekod belum ditetapkan status. % belum muktamad. ', pautan)));
+          }
+          if (d.sumber === 'KiraanLama') {
+            amaran.appendChild(h('p', { class: 'muted', teks: 'Bulan ini daripada kiraan harian lama yang diimport (tiada rekod pesakit).' }));
+          }
+        }).catch(function (e) {
+          if (nombor !== urutan) return;
+          hasil.replaceChildren(h('div', { class: 'kad kad-kosong' }, h('p', { teks: 'Tak dapat memuat borang.' }),
+            h('button', { type: 'button', class: 'btn btn-sekunder', teks: 'Cuba semula', onclick: muat })));
+          if (!urusRalatUmum(e, muat)) toast(e.mesej, 'ralat');
+        });
+      }
+      [fWad, fBulan, fTahun].forEach(function (f) { if (f) f.input.addEventListener('change', muat); });
+      muat();
+    });
+  }
+  function paparBorangBulanan(dalam) { paparBorang(dalam, 'bulanan'); }
+  function paparBorangTahunan(dalam) { paparBorang(dalam, 'tahunan'); }
+
+  // ------------------------------------------------------------------ S-07 Import Data (F-06, F-12)
+  /** Pemisah CSV: sokong petikan, petikan berganda, baris baharu dalam petikan, dan pemisah , ; atau tab. */
+  function huraiCsv(teks) {
+    teks = teks.replace(/^﻿/, '');
+    var baris1 = teks.split(/\r?\n/)[0] || '';
+    var pemisah = [',', ';', '\t'].sort(function (a, b) { return baris1.split(b).length - baris1.split(a).length; })[0];
+    var baris = [], semasa = [], sel = '', petik = false;
+    for (var i = 0; i < teks.length; i++) {
+      var c = teks[i];
+      if (petik) {
+        if (c === '"') { if (teks[i + 1] === '"') { sel += '"'; i++; } else petik = false; }
+        else sel += c;
+      } else if (c === '"' && sel === '') petik = true;
+      else if (c === pemisah) { semasa.push(sel); sel = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && teks[i + 1] === '\n') i++;
+        semasa.push(sel); sel = ''; baris.push(semasa); semasa = [];
+      } else sel += c;
+    }
+    if (sel !== '' || semasa.length) { semasa.push(sel); baris.push(semasa); }
+    return baris;
+  }
+
+  /** Padankan lajur CSV pangkalan data sedia ada (BSD seksyen 7A). Nama lajur di-trim. */
+  function barisDaripadaCsv(teks) {
+    var semua = huraiCsv(teks);
+    if (semua.length < 2) throw new Error('Fail tiada data.');
+    var tajuk = semua[0].map(function (t) { return t.replace(/\s+/g, ' ').trim().toUpperCase(); });
+    function cari(ujian) { for (var i = 0; i < tajuk.length; i++) { if (ujian(tajuk[i])) return i; } return -1; }
+    var lajur = {
+      nama: cari(function (t) { return t.indexOf('NAMA PESAKIT') === 0 || t === 'NAMA'; }),
+      mrn: cari(function (t) { return t === 'MRN'; }),
+      tarikh: cari(function (t) { return t === 'ADMISSION_DATETIME'; }),
+      wad: cari(function (t) { return t === 'WAD'; }),
+      bulan: cari(function (t) { return t === 'BULAN'; }),
+      tahun: cari(function (t) { return t === 'TAHUN'; })
+    };
+    var tiada = ['nama', 'mrn', 'tarikh', 'wad'].filter(function (k) { return lajur[k] < 0; });
+    if (tiada.length) {
+      var namaLajur = { nama: 'NAMA PESAKIT (Huruf Besar)', mrn: 'MRN', tarikh: 'ADMISSION_DATETIME', wad: 'WAD' };
+      throw new Error('Lajur tiada dalam fail: ' + tiada.map(function (k) { return namaLajur[k]; }).join(', '));
+    }
+    var hasil = [];
+    for (var r = 1; r < semua.length; r++) {
+      if (semua[r].every(function (v) { return !v.trim(); })) continue;
+      var x = { no: r + 1 };
+      Object.keys(lajur).forEach(function (k) { x[k] = lajur[k] < 0 ? '' : String(semua[r][lajur[k]] || '').trim(); });
+      hasil.push(x);
+    }
+    if (!hasil.length) throw new Error('Fail tiada data.');
+    return hasil;
+  }
+
+  function nilaiSel(v) {
+    if (v && typeof v === 'object') {
+      if (v.result !== undefined) return v.result;
+      if (v.richText) return v.richText.map(function (t) { return t.text; }).join('');
+      if (v.text !== undefined) return v.text;
+      return '';
+    }
+    return v === null || v === undefined ? '' : v;
+  }
+
+  /** Baca Excel kiraan harian lama: helaian bulanan, D4 = wad, D5 = bulan dan tahun, baris 14-44, lajur B, C, E. */
+  function bacaExcelKiraan(buffer) {
+    return muatSkrip('lib/exceljs.min.js').then(function () {
+      var wb = new window.ExcelJS.Workbook();
+      return wb.xlsx.load(buffer).then(function () {
+        var bulan = [], wadTeks = '', tahun = {};
+        wb.worksheets.forEach(function (ws) {
+          var no = NAMA_BULAN.map(function (b) { return b.toUpperCase(); }).indexOf(ws.name.trim().toUpperCase()) + 1;
+          if (!no) return;
+          wadTeks = wadTeks || String(nilaiSel(ws.getCell('D4').value)).trim();
+          var t = /(20\d\d)/.exec(String(nilaiSel(ws.getCell('D5').value)));
+          if (t) tahun[t[1]] = true;
+          var hari = [];
+          for (var r = 14; r <= 44; r++) {
+            var d = Number(nilaiSel(ws.getCell('A' + r).value));
+            var m = Number(nilaiSel(ws.getCell('B' + r).value) || 0);
+            var x = Number(nilaiSel(ws.getCell('C' + r).value) || 0);
+            var teks = String(nilaiSel(ws.getCell('E' + r).value) || '').trim();
+            if (d && (m || x)) hari.push({ hari: d, dimasukkan: m, tidak_diberi: x, alasan_teks: teks === '0' ? '' : teks });
+          }
+          bulan.push({ bulan: no, hari: hari });
+        });
+        if (!bulan.length) throw new Error('Tiada helaian bulan (JANUARI hingga DISEMBER) dalam fail.');
+        var senaraiTahun = Object.keys(tahun);
+        if (senaraiTahun.length > 1) throw new Error('Helaian mempunyai tahun yang berbeza di sel D5.');
+        return { bulan: bulan, wadTeks: wadTeks, tahun: senaraiTahun[0] || '' };
+      });
+    });
+  }
+
+  function senaraiMasalah(tajuk, senarai, kelas) {
+    if (!senarai.length) return null;
+    return h('div', { class: 'banner ' + kelas }, h('div', null, h('strong', { teks: tajuk + ' (' + senarai.length + ')' }),
+      h('ul', { class: 'senarai-ralat' }, senarai.slice(0, 100).map(function (m) {
+        return h('li', { teks: (typeof m.baris === 'number' ? 'Baris ' : '') + m.baris + ': ' + m.mesej });
+      })),
+      senarai.length > 100 ? h('p', { class: 'kecil', teks: 'Hanya 100 pertama dipaparkan.' }) : null));
+  }
+
+  function paparImport(dalam) {
+    var wadah = h('div');
+    dalam.replaceChildren(kepalaHalaman('Import Data', 'Masukkan data lama. Sistem papar pratonton dahulu; tiada apa disimpan sebelum anda sahkan.'), wadah);
+    muatSkrin(wadah, 'borang.pilihan', function (p) {
+      var isi = h('div');
+      function butangJenis(id, teks, bina) {
+        var b = h('button', { type: 'button', class: 'btn btn-sekunder', id: id, 'aria-pressed': 'false', onclick: function () {
+          pilihan.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+          b.setAttribute('aria-pressed', 'true');
+          bina(isi);
+        } }, teks);
+        return b;
+      }
+      var pilihan = h('div', { class: 'kumpulan-butang jarak-bawah', role: 'group', 'aria-label': 'Jenis import' },
+        butangJenis('jenis-csv', 'Senarai pesakit (CSV)', binaImportCsv),
+        butangJenis('jenis-excel', 'Kiraan harian lama (Excel)', function (w) { binaImportKiraan(w, p); }));
+      wadah.replaceChildren(pilihan, isi);
+      pilihan.querySelector('button').click();
+    });
+  }
+
+  function medanFail(id, label, terima) {
+    var input = h('input', { type: 'file', id: id, accept: terima });
+    return { el: h('div', { class: 'medan' }, h('label', { for: id, teks: label }), input), input: input };
+  }
+
+  /** Hantar permintaan import; butang dikunci semasa menunggu. */
+  function mintaImport(butang, action, payload, berjaya) {
+    butang.disabled = true;
+    api(action, payload).then(function (d) { butang.disabled = false; berjaya(d); }).catch(function (e) {
+      butang.disabled = false;
+      if (!urusRalatUmum(e, function () { butang.click(); })) toast(e.mesej, 'ralat');
+    });
+  }
+
+  function binaImportCsv(wadah) {
+    var fFail = medanFail('i-fail', 'Fail CSV', '.csv,text/csv');
+    var fAgama = medan('i-agama', 'Agama (untuk semua baris)', { pilihan: pilihan(AGAMA), nilai: 'Islam' });
+    var fStatus = medan('i-status', 'Status orientasi (untuk semua baris)', { pilihan: [['Belum Ditetapkan', 'Belum Ditetapkan'], ['Diberi', 'Diberi']] });
+    var hasil = h('div', { id: 'hasil-import', 'aria-live': 'polite' });
+    var urutan = 0;
+    var btnPratonton = h('button', { type: 'button', class: 'btn', id: 'btn-pratonton', teks: 'Pratonton', onclick: function () {
+      var fail = fFail.input.files[0];
+      if (!fail) { toast('Pilih fail CSV dahulu.', 'ralat'); return; }
+      if (fail.size > 2 * 1024 * 1024) { toast('Fail terlalu besar (maksimum 2 MB).', 'ralat'); return; }
+      var nombor = ++urutan;
+      fail.text().then(function (teks) {
+        var payload = { baris: barisDaripadaCsv(teks), agama: fAgama.input.value, status_orientasi: fStatus.input.value, nama_fail: fail.name };
+        mintaImport(btnPratonton, 'import.pesakit', payload, function (d) { if (nombor === urutan) lukisPratonton(d, payload); });
+      }).catch(function (e) { hasil.replaceChildren(bannerRalat(e.message)); });
+    } });
+    function lukisPratonton(d, payload) {
+      var btnSahkan = h('button', { type: 'button', class: 'btn', id: 'btn-sahkan-import', disabled: !d.sah || d.masalah.length > 0, teks: 'Sahkan import (' + d.sah + ' rekod)', onclick: function () {
+        mintaImport(btnSahkan, 'import.pesakit', Object.assign({ sahkan: true }, payload), function (h2) {
+          hasil.replaceChildren(h('div', { class: 'banner banner-ok', role: 'status' }, ikon('circle-check'),
+            h('span', { teks: h2.disimpan + ' baris diimport, ' + h2.dilangkau.length + ' dilangkau.' })));
+          fFail.input.value = '';
+        });
+      } });
+      // replaceChildren menulis "null" sebagai teks, jadi bahagian kosong mesti ditapis.
+      hasil.replaceChildren.apply(hasil, [
+        h('div', { class: 'kad jarak-bawah' }, h('h2', { teks: 'Pratonton' }),
+          h('p', { teks: 'Baris dalam fail: ' + d.jumlah_baris + '. Sah: ' + d.sah + '. Dilangkau (pendua): ' + d.dilangkau.length + '. Bermasalah: ' + d.masalah.length + '.' })),
+        senaraiMasalah('Baris bermasalah. Betulkan fail, kemudian pratonton semula', d.masalah, 'banner-ralat'),
+        senaraiMasalah('Baris dilangkau', d.dilangkau, 'banner-amaran'),
+        d.ringkasan.length ? jadual('Ringkasan import', ['Wad', 'Bulan', 'Rekod'], d.ringkasan.map(function (r) {
+          return h('tr', null, h('td', { teks: r.wad_kod }), h('td', { teks: NAMA_BULAN[r.bulan - 1] + ' ' + r.tahun }), h('td', { class: 'kanan', teks: String(r.bil) }));
+        })) : null,
+        h('div', { class: 'bar-tindakan' }, btnSahkan)
+      ].filter(Boolean));
+    }
+    [fFail, fAgama, fStatus].forEach(function (f) { f.input.addEventListener('change', function () { urutan++; hasil.replaceChildren(); }); });
+    wadah.replaceChildren(h('div', { class: 'kad jarak-bawah' },
+      h('p', { class: 'muted', teks: 'Lajur diperlukan: NAMA PESAKIT (Huruf Besar), MRN, ADMISSION_DATETIME (DD/MM/YYYY), WAD. Lajur BULAN dan TAHUN disemak jika ada.' }),
+      h('div', { class: 'baris-medan jarak-bawah' }, fFail.el, fAgama.el, fStatus.el), btnPratonton), hasil);
+  }
+
+  function binaImportKiraan(wadah, p) {
+    var fFail = medanFail('k-fail', 'Fail Excel (.xlsx)', '.xlsx');
+    var borang = h('div');
+    var hasil = h('div', { id: 'hasil-import', 'aria-live': 'polite' });
+    var urutan = 0;
+    fFail.input.addEventListener('change', function () {
+      var fail = fFail.input.files[0];
+      var nombor = ++urutan;
+      borang.replaceChildren(); hasil.replaceChildren();
+      if (!fail) return;
+      if (fail.size > 5 * 1024 * 1024) { toast('Fail terlalu besar (maksimum 5 MB).', 'ralat'); return; }
+      fail.arrayBuffer().then(bacaExcelKiraan).then(function (x) {
+        if (nombor !== urutan) return;
+        var ringkas = x.wadTeks.replace(/\s+/g, '').toUpperCase();
+        var padan = p.wad.filter(function (w) { return w.nama_paparan.replace(/\s+/g, '').toUpperCase() === ringkas; })[0] ||
+          p.wad.filter(function (w) { return new RegExp('\\b' + w.kod + '\\b', 'i').test(x.wadTeks); })[0];
+        var fWad = medan('k-wad', 'Wad', { pilihan: [['', '-- Pilih wad --']].concat(p.wad.map(function (w) { return [w.kod, w.kod + ' - ' + w.nama_paparan]; })), nilai: padan ? padan.kod : '', bantuan: 'Dalam fail: ' + (x.wadTeks || '(kosong)') });
+        var fTahun = medan('k-tahun', 'Tahun', { maks: 4, nilai: x.tahun });
+        var payload = null;
+        var btn = h('button', { type: 'button', class: 'btn', id: 'btn-pratonton', teks: 'Pratonton', onclick: function () {
+          payload = { wad_kod: fWad.input.value, tahun: Number(fTahun.input.value), bulan: x.bulan, nama_fail: fail.name };
+          mintaImport(btn, 'import.kiraan', payload, function (d) { if (nombor === urutan) lukis(d, payload); });
+        } });
+        [fWad, fTahun].forEach(function (f) { f.input.addEventListener('change', function () { hasil.replaceChildren(); }); });
+        borang.replaceChildren(h('div', { class: 'baris-medan jarak-bawah' }, fWad.el, fTahun.el), btn);
+      }).catch(function (e) { if (nombor === urutan) hasil.replaceChildren(bannerRalat(e.message || 'Fail tidak dapat dibaca.')); });
+    });
+    function lukis(d, payload) {
+      var bil = d.bulan.filter(function (b) { return b.diimport; }).length;
+      var btnSahkan = h('button', { type: 'button', class: 'btn', id: 'btn-sahkan-import', disabled: !bil || d.masalah.length > 0, teks: 'Sahkan import (' + bil + ' bulan)', onclick: function () {
+        mintaImport(btnSahkan, 'import.kiraan', Object.assign({ sahkan: true }, payload), function (h2) {
+          hasil.replaceChildren(h('div', { class: 'banner banner-ok', role: 'status' }, ikon('circle-check'),
+            h('span', { teks: h2.disimpan + ' hari diimport untuk wad ' + h2.wad_kod + ' ' + h2.tahun + '.' })));
+          borang.replaceChildren(); fFail.input.value = '';
+        });
+      } });
+      hasil.replaceChildren(
+        senaraiMasalah('Masalah dalam fail', d.masalah, 'banner-ralat') || h('p', { class: 'muted', teks: 'Semak jumlah setiap bulan berbanding fail asal sebelum sahkan.' }),
+        jadual('Pratonton kiraan', ['Bulan', 'Dimasukkan', 'Tidak diberi', 'Tindakan'], d.bulan.map(function (b) {
+          return h('tr', null, h('td', { teks: NAMA_BULAN[b.bulan - 1] }), h('td', { class: 'kanan', teks: String(b.dimasukkan) }), h('td', { class: 'kanan', teks: String(b.tidak_diberi) }),
+            h('td', null, h('span', { class: 'badge ' + (b.diimport ? 'badge-hijau' : 'badge-jingga'), teks: b.diimport ? 'Akan diimport' : 'Dilangkau: ' + b.sebab })));
+        })),
+        h('p', null, h('strong', { teks: 'Jumlah akan diimport: ' + d.bulan.filter(function (b) { return b.diimport; }).reduce(function (t, b) { return t + b.dimasukkan; }, 0) })),
+        h('div', { class: 'bar-tindakan' }, btnSahkan));
+    }
+    wadah.replaceChildren(h('div', { class: 'kad jarak-bawah' },
+      h('p', { class: 'muted', teks: 'Untuk fail Excel borang lama (helaian JANUARI hingga DISEMBER). Bulan yang sudah ada rekod pesakit dilangkau supaya tidak dikira dua kali.' }),
+      fFail.el, borang), hasil);
+  }
+
+  // ------------------------------------------------------------------ S-11 Audit Log dan Backup (F-11, F-13)
+  function paparAudit(dalam) {
+    var backup = h('div');
+    var wadahLog = h('div');
+    dalam.replaceChildren(kepalaHalaman('Audit dan Backup', 'Sejarah tindakan dalam sistem dan salinan simpanan data.'), backup, wadahLog);
+
+    muatSkrin(backup, 'backup.status', function (s) {
+      var teks = h('p');
+      function tulis(terakhir) {
+        teks.textContent = terakhir ? 'Backup terakhir: ' + fmtMasa(terakhir) : 'Belum pernah dibuat.';
+      }
+      tulis(s.terakhir);
+      var btn = h('button', { type: 'button', class: 'btn', id: 'btn-backup', onclick: function () {
+        btn.disabled = true;
+        api('backup.sekarang').then(function (d) {
+          btn.disabled = false;
+          tulis(d.terakhir);
+          toast('Backup siap: ' + d.nama);
+          muat();
+        }).catch(function (e) {
+          btn.disabled = false;
+          if (!urusRalatUmum(e)) toast(e.mesej, 'ralat');
+        });
+      } }, ikon('database-backup'), h('span', { teks: 'Backup sekarang' }));
+      backup.replaceChildren(h('div', { class: 'kad jarak-bawah' }, h('h2', { teks: 'Backup' }), teks,
+        h('p', { class: 'muted', teks: 'Backup automatik setiap minggu. ' + s.simpan + ' salinan terbaharu disimpan dalam folder Drive akaun pemilik.' }), btn));
+    });
+
+    var halaman = 1, urutan = 0, tapisan = null;
+    var fDari = medan('a-dari', 'Dari tarikh', { jenis: 'date' });
+    var fHingga = medan('a-hingga', 'Hingga tarikh', { jenis: 'date' });
+    var fEmel = medan('a-emel', 'Pengguna', { pilihan: [['', 'Semua pengguna']] });
+    var fTindakan = medan('a-tindakan', 'Tindakan', { pilihan: [['', 'Semua tindakan']] });
+    var hasil = h('div', { id: 'hasil-audit', 'aria-live': 'polite' });
+    tapisan = h('div', { class: 'kad jarak-bawah baris-borang' }, fDari.el, fHingga.el, fEmel.el, fTindakan.el);
+    wadahLog.replaceChildren(tapisan, hasil);
+    [fDari, fHingga, fEmel, fTindakan].forEach(function (f) { f.input.addEventListener('change', function () { halaman = 1; muat(); }); });
+
+    function isi(f, senarai, semua) {
+      var dipilih = f.input.value;
+      f.input.replaceChildren(h('option', { value: '', teks: semua }));
+      senarai.forEach(function (v) { f.input.appendChild(h('option', { value: v, teks: v })); });
+      f.input.value = dipilih;
+    }
+    function muat() {
+      var nombor = ++urutan;
+      api('audit.list', { dari: fDari.input.value, hingga: fHingga.input.value, email: fEmel.input.value, tindakan: fTindakan.input.value, halaman: halaman }).then(function (d) {
+        if (nombor !== urutan) return;
+        halaman = d.halaman;
+        isi(fEmel, d.emel_ada, 'Semua pengguna');
+        isi(fTindakan, d.tindakan_ada, 'Semua tindakan');
+        if (!d.jumlah) { hasil.replaceChildren(h('div', { class: 'kad kad-kosong' }, ikon('history'), h('p', { teks: 'Tiada rekod audit sepadan.' }))); return; }
+        function butang(label, ikonNama, sasaran, mati) {
+          return h('button', { type: 'button', class: 'btn btn-sekunder btn-kecil', disabled: mati, onclick: function () { halaman = sasaran; muat(); } }, ikon(ikonNama), h('span', { teks: label }));
+        }
+        hasil.replaceChildren(
+          jadual('Log audit', ['Masa', 'Pengguna', 'Tindakan', 'Rekod', 'Ringkasan'], d.log.map(function (a) {
+            return h('tr', null, h('td', { class: 'tak-patah', teks: fmtMasa(a.masa) }), h('td', { class: 'sel-e-mel', teks: a.email }),
+              h('td', null, h('span', { class: 'badge badge-teal', teks: a.tindakan })), h('td', { class: 'tak-patah', teks: a.entiti_id }), h('td', { class: 'sel-lebar', teks: a.ringkasan }));
+          })),
+          h('div', { class: 'halaman' },
+            h('span', { class: 'muted', teks: d.jumlah + ' rekod. Muka ' + d.halaman + ' daripada ' + d.jumlah_halaman + '.' }),
+            h('div', { class: 'kumpulan-butang' }, butang('Sebelum', 'chevron-left', d.halaman - 1, d.halaman <= 1), butang('Seterusnya', 'chevron-right', d.halaman + 1, d.halaman >= d.jumlah_halaman))));
+      }).catch(function (e) {
+        if (nombor !== urutan) return;
+        hasil.replaceChildren(h('div', { class: 'kad kad-kosong' }, h('p', { teks: 'Tak dapat memuat log.' }),
+          h('button', { type: 'button', class: 'btn btn-sekunder', teks: 'Cuba semula', onclick: muat })));
+        if (!urusRalatUmum(e, muat)) toast(e.mesej, 'ralat');
+      });
+    }
+    muat();
+  }
+
+  // ------------------------------------------------------------------ S-02 Dashboard (F-09)
+  // Warna siri carta (disahkan: buta warna dan kontras). Kelabu untuk "Belum Ditetapkan" = tiada status.
+  var WARNA = { diberi: '#00806A', tidak: '#D9730D', belum: '#8A949E', grid: '#E4E8E6', teks: '#52606D' };
+  var cartaAktif = [];
+  function buangCarta() { cartaAktif.forEach(function (c) { c.destroy(); }); cartaAktif = []; }
+
+  function siri(data, jenis) {
+    var senarai = [
+      { label: 'Diberi', data: data.map(function (x) { return x.diberi; }), warna: WARNA.diberi },
+      { label: 'Tidak Diberi', data: data.map(function (x) { return x.tidak_diberi; }), warna: WARNA.tidak }
+    ];
+    var belum = data.map(function (x) { return x.dimasukkan - x.diberi - x.tidak_diberi; });
+    if (belum.some(function (n) { return n > 0; })) senarai.push({ label: 'Belum Ditetapkan', data: belum, warna: WARNA.belum });
+    return senarai.map(function (s) {
+      var o = { label: s.label, data: s.data, backgroundColor: s.warna, borderColor: s.warna };
+      if (jenis === 'line') { o.borderWidth = 2; o.pointRadius = 3; o.pointHoverRadius = 6; o.tension = 0; }
+      else { o.borderColor = '#FFFFFF'; o.borderWidth = { top: 2 }; o.borderRadius = 3; o.maxBarThickness = 36; }
+      return o;
+    });
+  }
+
+  function lukisCarta(wadah, label, jenis, tajukX, data, klik) {
+    var kanvas = h('canvas', { role: 'img', 'aria-label': label });
+    var bekas = h('div', { class: 'bekas-carta' }, kanvas);
+    wadah.appendChild(bekas);
+    var garis = jenis === 'line';
+    cartaAktif.push(new window.Chart(kanvas, {
+      type: jenis,
+      data: { labels: tajukX, datasets: siri(data, jenis) },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        onClick: klik ? function (ev, el) { if (el.length) klik(el[0].index); } : undefined,
+        plugins: { legend: { position: 'top', align: 'start', labels: { color: WARNA.teks, boxWidth: 12, boxHeight: 12 } } },
+        scales: {
+          x: { stacked: !garis, grid: { display: false }, ticks: { color: WARNA.teks, autoSkip: true, maxRotation: 0 } },
+          y: { stacked: !garis, beginAtZero: true, grid: { color: WARNA.grid }, border: { display: false }, ticks: { color: WARNA.teks, precision: 0 } }
+        }
+      }
+    }));
+  }
+
+  function jadualData(label, tajukPertama, namaBaris, data) {
+    return h('details', { class: 'lihat-data' }, h('summary', { teks: 'Lihat sebagai jadual' }),
+      jadual(label, [tajukPertama, 'Dimasukkan', 'Diberi', 'Tidak Diberi', '%'], data.map(function (x, i) {
+        return h('tr', null, h('td', { teks: String(namaBaris[i]) }), h('td', { class: 'kanan', teks: String(x.dimasukkan) }),
+          h('td', { class: 'kanan', teks: String(x.diberi) }), h('td', { class: 'kanan', teks: String(x.tidak_diberi) }), h('td', { class: 'kanan', teks: dua(x.peratus) }));
+      })));
+  }
+
+  function bukaBorang(wad, tahun, bulan) {
+    state.pilihanBorang = { wad_kod: wad, tahun: tahun, bulan: bulan || null };
+    location.hash = bulan ? '#/borang-bulanan' : '#/borang-tahunan';
+  }
+
+  function paparDashboard(dalam) {
+    buangCarta();
+    var wadah = h('div');
+    dalam.replaceChildren(kepalaHalaman('Dashboard', 'Orientasi Hospital Mesra Ibadah bagi pesakit Islam yang dimasukkan ke wad.'), wadah);
+    muatSkrin(wadah, 'borang.pilihan', function (p) {
+      var tahunLalai = p.terkini ? p.terkini.tahun : p.tahun_semasa;
+      var fTahun = medan('d-tahun', 'Tahun', { pilihan: pilihanNombor(p.tahun_ada), nilai: String(tahunLalai) });
+      var fBulan = medan('d-bulan', 'Bulan', { pilihan: [['', 'Semua bulan']].concat(pilihanBulan()), nilai: '' });
+      var fWad = medan('d-wad', 'Wad', { pilihan: [['', 'Semua wad']].concat(p.wad.map(function (w) { return [w.kod, w.kod]; })), nilai: '' });
+      var hasil = h('div', { 'aria-live': 'polite' });
+      wadah.replaceChildren(h('div', { class: 'kad jarak-bawah baris-borang' }, fTahun.el, fBulan.el, fWad.el), hasil);
+      var urutan = 0, paparan = 'bulanan';
+
+      function muat() {
+        var nombor = ++urutan;
+        hasil.setAttribute('aria-busy', 'true');
+        if (!hasil.firstChild) hasil.appendChild(h('div', { class: 'kad' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
+        Promise.all([
+          api('dashboard', { tahun: Number(fTahun.input.value), bulan: fBulan.input.value ? Number(fBulan.input.value) : '', wad_kod: fWad.input.value }),
+          muatSkrip('lib/chart.umd.js')
+        ]).then(function (r) {
+          if (nombor !== urutan || !document.contains(hasil)) return;
+          hasil.removeAttribute('aria-busy');
+          lukis(r[0]);
+        }).catch(function (e) {
+          if (nombor !== urutan) return;
+          hasil.removeAttribute('aria-busy');
+          buangCarta();
+          hasil.replaceChildren(h('div', { class: 'kad kad-kosong' }, h('p', { teks: 'Tak dapat memuat dashboard.' }),
+            h('button', { type: 'button', class: 'btn btn-sekunder', teks: 'Cuba semula', onclick: muat })));
+          if (!urusRalatUmum(e, muat)) toast(e.mesej || e.message, 'ralat');
+        });
+      }
+
+      function lukis(d) {
+        buangCarta();
+        var admin = state.pengguna.role === 'ADMIN';
+        if (!d.ada_data) {
+          hasil.replaceChildren(h('div', { class: 'kad kad-kosong' }, ikon('layout-dashboard'),
+            h('p', { teks: admin ? 'Belum ada data untuk pilihan ini. Mulakan dengan Entri Pantas atau Import Data.' : 'Belum ada data.' })));
+          return;
+        }
+        function kpi(label, nilai, kelas) {
+          return h('div', { class: 'kad kpi ' + (kelas || '') }, h('div', { class: 'kpi-label', teks: label }), h('div', { class: 'kpi-nilai', teks: String(nilai) }));
+        }
+        var isi = [];
+        if (d.belum_ditetapkan) {
+          isi.push(h('div', { class: 'banner banner-amaran', role: 'alert' }, ikon('triangle-alert'),
+            h('span', null, d.belum_ditetapkan + ' rekod belum ditetapkan status. % belum muktamad. ',
+              admin ? h('a', { href: '#/pesakit', onclick: function () {
+                state.tapisPesakit = { wad_kod: d.wad_kod, tahun: String(d.tahun), bulan: d.bulan ? String(d.bulan) : '', status: 'Belum Ditetapkan' };
+              } }, 'Lihat rekod') : null)));
+        }
+        isi.push(h('div', { class: 'grid-kpi' },
+          kpi('Dimasukkan', d.kad.dimasukkan), kpi('Diberi orientasi', d.kad.diberi, 'kpi-diberi'),
+          kpi('Tidak diberi', d.kad.tidak_diberi, 'kpi-tidak'), kpi('% diberi', dua(d.kad.peratus) + '%')));
+
+        // Trend: Harian / Bulanan / Tahunan
+        var badanTrend = h('div');
+        var namaHarian = NAMA_BULAN[d.bulan_harian - 1] + ' ' + d.tahun;
+        function lukisTrend() {
+          cartaAktif = cartaAktif.filter(function (c) { if (badanTrend.contains(c.canvas)) { c.destroy(); return false; } return true; });
+          badanTrend.replaceChildren();
+          if (paparan === 'harian') {
+            var hari = d.harian.map(function (x) { return x.hari; });
+            badanTrend.appendChild(h('p', { class: 'muted', teks: namaHarian }));
+            lukisCarta(badanTrend, 'Kiraan harian ' + namaHarian, 'line', hari, d.harian);
+            badanTrend.appendChild(jadualData('Kiraan harian', 'Tarikh', hari, d.harian));
+          } else if (paparan === 'tahunan') {
+            var tahun = d.tahunan.map(function (x) { return String(x.tahun); });
+            lukisCarta(badanTrend, 'Kiraan mengikut tahun', 'bar', tahun, d.tahunan);
+            badanTrend.appendChild(jadualData('Kiraan tahunan', 'Tahun', tahun, d.tahunan));
+          } else {
+            var bulan = NAMA_BULAN.map(function (b) { return b.slice(0, 3); });
+            lukisCarta(badanTrend, 'Kiraan bulanan ' + d.tahun, 'bar', bulan, d.bulanan, d.wad_kod ? function (i) { bukaBorang(d.wad_kod, d.tahun, i + 1); } : null);
+            badanTrend.appendChild(jadualData('Kiraan bulanan', 'Bulan', NAMA_BULAN, d.bulanan));
+          }
+          togol.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-paparan') === paparan ? 'true' : 'false'); });
+        }
+        var togol = h('div', { class: 'kumpulan-butang', role: 'group', 'aria-label': 'Paparan trend' },
+          [['harian', 'Harian'], ['bulanan', 'Bulanan'], ['tahunan', 'Tahunan']].map(function (t) {
+            return h('button', { type: 'button', class: 'btn btn-sekunder btn-kecil', 'data-paparan': t[0], 'aria-pressed': 'false', teks: t[1], onclick: function () { paparan = t[0]; lukisTrend(); } });
+          }));
+        var kadTrend = h('section', { class: 'kad' }, h('div', { class: 'kad-kepala' }, h('h2', { teks: 'Trend' + (d.wad_kod ? ' wad ' + d.wad_kod : ' semua wad') }), togol), badanTrend);
+
+        var tempoh = d.bulan ? NAMA_BULAN[d.bulan - 1] + ' ' + d.tahun : String(d.tahun);
+        var badanWad = h('div');
+        var kadWad = h('section', { class: 'kad' }, h('h2', { teks: 'Perbandingan 11 wad, ' + tempoh }), badanWad);
+
+        var maksAlasan = d.alasan_teratas.reduce(function (m, a) { return Math.max(m, a.bil); }, 0);
+        var kadAlasan = h('section', { class: 'kad' }, h('h2', { teks: 'Alasan teratas tidak diberi, ' + tempoh }),
+          d.alasan_teratas.length ? h('ul', { class: 'senarai-alasan' }, d.alasan_teratas.map(function (a) {
+            var bar = h('span', { class: 'bar-isi' });
+            bar.style.width = Math.max(2, Math.round(a.bil / maksAlasan * 100)) + '%';
+            return h('li', null, h('div', { class: 'baris-alasan' }, h('span', { teks: a.nama }), h('strong', { teks: String(a.bil) })), h('span', { class: 'bar', 'aria-hidden': 'true' }, bar));
+          })) : h('p', { class: 'muted', teks: 'Tiada rekod "Tidak Diberi" dalam tempoh ini.' }));
+
+        // Jadual wad x bulan: % dengan teks bilangan; warna hanya bantuan tambahan.
+        var kadJadual = h('section', { class: 'kad' }, h('h2', { teks: '% diberi mengikut wad dan bulan, ' + d.tahun }),
+          h('p', { class: 'muted kecil', teks: 'Setiap sel: % diberi dan (bilangan dimasukkan). Klik sel untuk buka borang bulanan, atau nama wad untuk borang tahunan.' }),
+          h('div', { class: 'bungkus-jadual' }, h('table', { class: 'data wad-bulan', 'aria-label': 'Peratus diberi mengikut wad dan bulan' },
+            h('thead', null, h('tr', null, h('th', { scope: 'col', teks: 'Wad' }), NAMA_BULAN.map(function (b) { return h('th', { scope: 'col', teks: b.slice(0, 3) }); }))),
+            h('tbody', null, d.jadual.map(function (w) {
+              return h('tr', null,
+                h('th', { scope: 'row' }, h('button', { type: 'button', class: 'pautan', 'aria-label': 'Borang tahunan wad ' + w.wad_kod, teks: w.wad_kod, onclick: function () { bukaBorang(w.wad_kod, d.tahun); } })),
+                w.bulan.map(function (s, i) {
+                  if (!s.dimasukkan) return h('td', { class: 'kosong', teks: '-' });
+                  var kelas = s.peratus >= 100 ? 'penuh' : (s.peratus >= 80 ? 'sederhana' : 'rendah');
+                  return h('td', { class: kelas }, h('button', { type: 'button', class: 'sel-borang', 'aria-label': 'Borang ' + w.wad_kod + ' ' + NAMA_BULAN[i] + ': ' + dua(s.peratus) + '%, ' + s.dimasukkan + ' dimasukkan', onclick: function () { bukaBorang(w.wad_kod, d.tahun, i + 1); } },
+                    h('strong', { teks: String(Math.round(s.peratus * 10) / 10) + '%' }), h('span', { teks: '(' + s.dimasukkan + ')' })));
+                }));
+            })))));
+
+        isi.push(kadTrend, h('div', { class: 'grid-dua' }, kadWad, kadAlasan), kadJadual);
+        hasil.replaceChildren.apply(hasil, isi);
+        lukisTrend();
+        lukisCarta(badanWad, 'Perbandingan 11 wad ' + tempoh, 'bar', d.perbandingan.map(function (x) { return x.wad_kod; }), d.perbandingan,
+          function (i) { bukaBorang(d.perbandingan[i].wad_kod, d.tahun, d.bulan || null); });
+        badanWad.appendChild(jadualData('Perbandingan wad', 'Wad', d.perbandingan.map(function (x) { return x.wad_kod; }), d.perbandingan));
+      }
+
+      [fTahun, fBulan, fWad].forEach(function (f) { f.input.addEventListener('change', muat); });
+      muat();
     });
   }
 

@@ -354,6 +354,20 @@ function ujiSetup() {
   var trig = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'backupMingguan'; });
   rekod('Trigger backup mingguan dipasang', trig.length === 1, trig.length + ' trigger');
 
+  // Uji pada Sheets sebenar: sel Plain Text mesti simpan "=1+1" sebagai teks (perlindungan formula injection).
+  var lama = ss.getSheetByName('_ujian_formula');
+  if (lama) ss.deleteSheet(lama);
+  var sementara = ss.insertSheet('_ujian_formula');
+  try {
+    var sel = sementara.getRange(1, 1);
+    sel.setNumberFormat('@');
+    sel.setValue('=1+1');
+    var selamat = sel.getFormula() === '' && String(sel.getValue()) === '=1+1';
+    rekod('Teks "=1+1" tidak dijalankan sebagai formula', selamat, selamat ? '' : 'JANGAN teruskan, maklumkan pembangun');
+  } finally {
+    ss.deleteSheet(sementara);
+  }
+
   var lulus = semak.every(function (s) { return s.ok; });
   semak.forEach(function (s) { Logger.log((s.ok ? 'LULUS  ' : 'GAGAL  ') + s.nama + (s.butiran ? ' - ' + s.butiran : '')); });
   Logger.log(lulus ? 'UJI SETUP: SEMUA LULUS' : 'UJI SETUP: ADA YANG GAGAL (lihat baris GAGAL di atas)');
