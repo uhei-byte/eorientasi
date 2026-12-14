@@ -23,6 +23,9 @@ Jalankan selepas pemasangan, bersama Admin dan Tuan Madya. Guna **nama dan MRN r
 | 17 | Telefon bimbit | Boleh baca dan guna tanpa skrol ke sisi (borang dan jadual boleh diskrol sendiri) | |
 | 18 | Backup sekarang | Salinan muncul dalam folder Drive | |
 | 19 | Audit | Tindakan direkod tanpa nama atau MRN pesakit | |
+| 20 | Import laporan hospital (.xlsx) | Bilangan setiap wad sama dengan tapisan dalam Excel; rawatan harian dan ACCU tidak diambil | |
+| 21 | Import laporan yang sama dua kali | Semua dilangkau sebagai pendua | |
+| 22 | Tanda semua sebagai Diberi | Hanya rekod Belum Ditetapkan bagi wad dan bulan itu berubah | |
 
 **Keputusan untuk client sahkan**
 - % diberi = Diberi ÷ Dimasukkan × 100 (helaian RUMUSAN lama mengira (Diberi + Tidak Diberi) ÷ Dimasukkan, yang sentiasa 100%).

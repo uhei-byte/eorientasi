@@ -184,6 +184,8 @@ table.data tbody tr.baris-mesej td { color: var(--danger); font-size: 12px; padd
 .btn[aria-pressed="true"] { background: var(--secondary); border-width: 2px; }
 .senarai-ralat { margin: 4px 0 0; padding-left: 18px; max-height: 240px; overflow-y: auto; }
 input[type="file"] { max-width: 100%; }
+label.semak { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0; }
+label.semak input { margin-top: 4px; flex: none; }
 
 /* ---------- Borang KKM (S-03, S-04): hitam putih, Arial 10pt, sempadan nipis; tidak ikut tema ---------- */
 .borang-bekas { overflow-x: auto; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 16px; }

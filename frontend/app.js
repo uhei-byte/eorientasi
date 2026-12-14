@@ -1128,6 +1128,45 @@
       fTahun.input.value = dipilih;
     }
 
+    function sahkanTandaPukal(bil) {
+      var minta = { wad_kod: fWad.input.value, tahun: Number(fTahun.input.value), bulan: Number(fBulan.input.value), jangkaan: bil };
+      modal('Tanda ' + bil + ' rekod sebagai Diberi?', function (k) {
+        var ralatAm = h('div');
+        var akur = h('input', { type: 'checkbox', id: 'p-akur' });
+        var btn = h('button', { type: 'button', class: 'btn', id: 'btn-sahkan-pukal', disabled: true, teks: 'Tanda Diberi', onclick: function () {
+          btn.disabled = true;
+          api('pesakit.tandaDiberi', minta).then(function (r) {
+            k.tutup();
+            toast(r.bil + ' rekod ditanda Diberi.');
+            muat();
+          }).catch(function (e) {
+            btn.disabled = false;
+            if (e.kod !== 'RANGKAIAN' && urusRalatUmum(e)) { k.tutup(); return; }
+            ralatAm.replaceChildren(bannerRalat(e.mesej));
+            if (e.kod === 'BERUBAH') { btn.disabled = true; muat(); }
+          });
+        } });
+        akur.addEventListener('change', function () { btn.disabled = !akur.checked; });
+        return h('div', null, ralatAm,
+          h('p', { teks: 'Wad ' + minta.wad_kod + ', ' + NAMA_BULAN[minta.bulan - 1] + ' ' + minta.tahun + '. Hanya rekod "Belum Ditetapkan" berubah.' }),
+          h('p', { class: 'muted', teks: 'Jika ada pesakit yang TIDAK diberi orientasi, batalkan dahulu dan ubah rekod mereka satu per satu.' }),
+          h('label', { class: 'semak', for: 'p-akur' }, akur, h('span', { teks: 'Saya sahkan pesakit-pesakit ini telah diberi orientasi.' })),
+          h('div', { class: 'modal-kaki' }, h('button', { type: 'button', class: 'btn btn-sekunder', teks: 'Batal', onclick: k.tutup }), btn));
+      });
+    }
+
+    function barTandaPukal(d) {
+      if (d.belum_bulan > 0) {
+        return h('div', { class: 'banner banner-amaran' }, ikon('triangle-alert'),
+          h('span', null, d.belum_bulan + ' rekod belum ditetapkan status untuk wad dan bulan ini. ',
+            h('button', { type: 'button', class: 'btn btn-kecil', id: 'btn-tanda-pukal', teks: 'Tanda semua sebagai Diberi', onclick: function () { sahkanTandaPukal(d.belum_bulan); } })));
+      }
+      if (fStatus.input.value === 'Belum Ditetapkan' && !(fWad.input.value && fBulan.input.value && fTahun.input.value)) {
+        return h('p', { class: 'muted', teks: 'Pilih satu wad, bulan dan tahun untuk menanda status secara pukal.' });
+      }
+      return null;
+    }
+
     function lukis(d) {
       if (!d.jumlah) {
         var adaTapis = fCari.input.value || fWad.input.value || fBulan.input.value || fTahun.input.value || fStatus.input.value;
@@ -1153,13 +1192,15 @@
         return h('button', { type: 'button', class: 'btn btn-sekunder btn-kecil', disabled: mati, onclick: function () { halaman = sasaran; muat(); } },
           ikon(ikonNama), h('span', { teks: label }));
       }
-      hasil.replaceChildren(
+      hasil.replaceChildren.apply(hasil, [
+        barTandaPukal(d),
         jadual('Senarai pesakit', ['Tarikh masuk', 'Wad', 'Nama', 'MRN', 'Agama', 'Status', 'Alasan', null], baris),
         h('div', { class: 'halaman' },
           h('span', { class: 'muted', teks: d.jumlah + ' rekod. Muka ' + d.halaman + ' daripada ' + d.jumlah_halaman + '.' }),
           h('div', { class: 'kumpulan-butang' },
             butangHalaman('Sebelum', 'chevron-left', d.halaman - 1, d.halaman <= 1),
-            butangHalaman('Seterusnya', 'chevron-right', d.halaman + 1, d.halaman >= d.jumlah_halaman))));
+            butangHalaman('Seterusnya', 'chevron-right', d.halaman + 1, d.halaman >= d.jumlah_halaman)))
+      ].filter(Boolean));
     }
 
     muatSkrin(wadah, 'pesakit.pilihan', function (d) {
@@ -1515,6 +1556,7 @@
         return b;
       }
       var pilihan = h('div', { class: 'kumpulan-butang jarak-bawah', role: 'group', 'aria-label': 'Jenis import' },
+        butangJenis('jenis-laporan', 'Laporan hospital bulanan (Excel)', binaImportLaporan),
         butangJenis('jenis-csv', 'Senarai pesakit (CSV)', binaImportCsv),
         butangJenis('jenis-excel', 'Kiraan harian lama (Excel)', function (w) { binaImportKiraan(w, p); }));
       wadah.replaceChildren(pilihan, isi);
@@ -1536,6 +1578,118 @@
     });
   }
 
+  function lukisPratontonImport(hasil, d, payload, selepas, nota) {
+    var btnSahkan = h('button', { type: 'button', class: 'btn', id: 'btn-sahkan-import', disabled: !d.sah || d.masalah.length > 0, teks: 'Sahkan import (' + d.sah + ' rekod)', onclick: function () {
+      mintaImport(btnSahkan, 'import.pesakit', Object.assign({ sahkan: true }, payload), function (h2) {
+        hasil.replaceChildren(h('div', { class: 'banner banner-ok', role: 'status' }, ikon('circle-check'),
+          h('span', { teks: h2.disimpan + ' baris diimport, ' + h2.dilangkau.length + ' dilangkau.' })));
+        selepas();
+      });
+    } });
+    // replaceChildren menulis "null" sebagai teks, jadi bahagian kosong mesti ditapis.
+    hasil.replaceChildren.apply(hasil, [
+      h('div', { class: 'kad jarak-bawah' }, h('h2', { teks: 'Pratonton' }),
+        h('p', { teks: 'Baris disemak: ' + d.jumlah_baris + '. Sah: ' + d.sah + '. Dilangkau (pendua): ' + d.dilangkau.length + '. Bermasalah: ' + d.masalah.length + '.' }),
+        nota || null),
+      senaraiMasalah('Baris bermasalah. Betulkan fail, kemudian pratonton semula', d.masalah, 'banner-ralat'),
+      senaraiMasalah('Baris dilangkau', d.dilangkau, 'banner-amaran'),
+      d.ringkasan.length ? jadual('Ringkasan import', ['Wad', 'Bulan', 'Rekod'], d.ringkasan.map(function (r) {
+        return h('tr', null, h('td', { teks: r.wad_kod }), h('td', { teks: NAMA_BULAN[r.bulan - 1] + ' ' + r.tahun }), h('td', { class: 'kanan', teks: String(r.bil) }));
+      })) : null,
+      h('div', { class: 'bar-tindakan' }, btnSahkan)
+    ].filter(Boolean));
+  }
+
+  // ---- Laporan pesakit daripada sistem hospital (NAME, PATIENT_NO, WARD_DESCRIPTION, ADMISSION_DATETIME)
+  var WAD_LAPORAN = { 'INTENSIVE CARE UNIT': 'ICU', 'WAD RAWATAN RADIONUKLID': 'WRR' };
+  var BULAN_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+  /** Kod wad sistem bagi nama wad dalam laporan; '' jika bukan wad dalaman (rawatan harian, ACCU, PET-CT). */
+  function kodWadLaporan(teks) {
+    var t = String(teks).replace(/\s+/g, ' ').trim().toUpperCase();
+    if (WAD_LAPORAN.hasOwnProperty(t)) return WAD_LAPORAN[t];
+    var m = /^WAD (\d{1,2}[A-Z])\b/.exec(t);
+    return m ? m[1] : '';
+  }
+
+  /** Tarikh sel Excel (Date, nombor siri atau teks) kepada DD/MM/YYYY; '' jika tidak difahami. */
+  function tarikhLaporan(v) {
+    if (typeof v === 'number' && v > 20000) v = new Date(Math.round((v - 25569) * 86400000));
+    function susun(d, m, y) { return (d < 10 ? '0' : '') + d + '/' + (m < 10 ? '0' : '') + m + '/' + y; }
+    // ExcelJS memberi masa dinding sebagai UTC, jadi baca bahagian UTC supaya tarikh tidak beranjak.
+    if (v instanceof Date) return isNaN(v.getTime()) ? '' : susun(v.getUTCDate(), v.getUTCMonth() + 1, v.getUTCFullYear());
+    var t = /^\s*(\d{1,2})[\/-](\d{1,2}|[A-Za-z]{3})[\/-](\d{4})/.exec(String(v));
+    if (!t) return '';
+    var bulan = /^\d+$/.test(t[2]) ? Number(t[2]) : BULAN_EN.indexOf(t[2].toUpperCase()) + 1;
+    return bulan ? susun(Number(t[1]), bulan, t[3]) : '';
+  }
+
+  function bacaLaporanHospital(buffer) {
+    return muatSkrip('lib/exceljs.min.js').then(function () {
+      var wb = new window.ExcelJS.Workbook();
+      return wb.xlsx.load(buffer).then(function () { return barisDaripadaLaporan(wb); });
+    });
+  }
+
+  function barisDaripadaLaporan(wb) {
+    var helaian = null, lajur = null, barisTajuk = 0;
+    wb.worksheets.some(function (ws) {
+      for (var r = 1; r <= Math.min(15, ws.rowCount); r++) {
+        var peta = {};
+        ws.getRow(r).eachCell(function (c, i) { peta[String(nilaiSel(c.value)).replace(/\s+/g, '_').trim().toUpperCase()] = i; });
+        if (peta.PATIENT_NO && peta.WARD_DESCRIPTION && peta.ADMISSION_DATETIME && peta.NAME) { helaian = ws; lajur = peta; barisTajuk = r; return true; }
+      }
+      return false;
+    });
+    if (!helaian) throw new Error('Ini bukan laporan pesakit hospital: lajur NAME, PATIENT_NO, WARD_DESCRIPTION dan ADMISSION_DATETIME diperlukan.');
+    var hasil = { baris: [], jumlah: 0, bukanWad: {}, bilBukanWad: 0, bukanIslam: 0 };
+    for (var n = barisTajuk + 1; n <= helaian.rowCount; n++) {
+      var row = helaian.getRow(n);
+      var sel = function (k) { var v = row.getCell(lajur[k]).value; return v instanceof Date ? v : nilaiSel(v); };
+      var nama = String(sel('NAME')).trim(), mrn = String(sel('PATIENT_NO')).trim(), wadTeks = String(sel('WARD_DESCRIPTION')).trim();
+      if (!nama && !mrn && !wadTeks) continue;
+      hasil.jumlah++;
+      if (lajur.RELIGION && String(sel('RELIGION')).trim().toUpperCase() !== 'ISLAM') { hasil.bukanIslam++; continue; }
+      var kod = kodWadLaporan(wadTeks);
+      if (!kod) { var k = wadTeks || '(kosong)'; hasil.bukanWad[k] = (hasil.bukanWad[k] || 0) + 1; hasil.bilBukanWad++; continue; }
+      hasil.baris.push({ no: n, nama: nama, mrn: mrn, wad: kod, tarikh: tarikhLaporan(sel('ADMISSION_DATETIME')) });
+    }
+    if (!hasil.baris.length) throw new Error('Tiada baris wad dalam fail ini.');
+    return hasil;
+  }
+
+  function binaImportLaporan(wadah) {
+    var fFail = medanFail('l-fail', 'Fail laporan (.xlsx)', '.xlsx,.xls');
+    var fStatus = medan('l-status', 'Status orientasi (untuk semua baris)', { pilihan: [['Belum Ditetapkan', 'Belum Ditetapkan'], ['Diberi', 'Diberi']] });
+    var hasil = h('div', { id: 'hasil-import', 'aria-live': 'polite' });
+    var urutan = 0;
+    var btnPratonton = h('button', { type: 'button', class: 'btn', id: 'btn-pratonton', teks: 'Pratonton', onclick: function () {
+      var fail = fFail.input.files[0];
+      if (!fail) { toast('Pilih fail laporan dahulu.', 'ralat'); return; }
+      if (/\.xls$/i.test(fail.name)) { hasil.replaceChildren(bannerRalat('Fail .xls lama tidak boleh dibaca. Buka dalam Excel, pilih File > Save As > Excel Workbook (*.xlsx), kemudian muat naik semula.')); return; }
+      if (fail.size > 5 * 1024 * 1024) { toast('Fail terlalu besar (maksimum 5 MB).', 'ralat'); return; }
+      var nombor = ++urutan;
+      btnPratonton.disabled = true;
+      fail.arrayBuffer().then(bacaLaporanHospital).then(function (x) {
+        btnPratonton.disabled = false;
+        if (nombor !== urutan) return;
+        var payload = { baris: x.baris, agama: 'Islam', status_orientasi: fStatus.input.value, nama_fail: fail.name };
+        var senarai = Object.keys(x.bukanWad).sort(function (p, q) { return x.bukanWad[q] - x.bukanWad[p]; });
+        var nota = h('div', null,
+          h('p', { teks: 'Dalam fail: ' + x.jumlah + ' baris. Baris wad: ' + x.baris.length + '. Ditinggalkan kerana bukan wad: ' + x.bilBukanWad + (x.bukanIslam ? '. Bukan Islam: ' + x.bukanIslam : '') + '.' }),
+          senarai.length ? h('details', { class: 'lihat-data' }, h('summary', { teks: 'Lihat yang ditinggalkan' }),
+            h('ul', { class: 'senarai-ralat' }, senarai.map(function (k) { return h('li', { teks: k + ': ' + x.bukanWad[k] }); }))) : null);
+        mintaImport(btnPratonton, 'import.pesakit', payload, function (d) {
+          if (nombor === urutan) lukisPratontonImport(hasil, d, payload, function () { fFail.input.value = ''; }, nota);
+        });
+      }).catch(function (e) { btnPratonton.disabled = false; if (nombor === urutan) hasil.replaceChildren(bannerRalat(e.message || 'Fail tidak dapat dibaca.')); });
+    } });
+    [fFail, fStatus].forEach(function (f) { f.input.addEventListener('change', function () { urutan++; hasil.replaceChildren(); }); });
+    wadah.replaceChildren(h('div', { class: 'kad jarak-bawah' },
+      h('p', { class: 'muted', teks: 'Laporan pesakit Islam mengikut wad daripada sistem hospital. Simpan sebagai .xlsx dahulu. Hanya baris 11 wad diambil; rawatan harian, ACCU dan PET-CT ditinggalkan. Pesakit yang pindah wad dikira bagi setiap wad.' }),
+      h('div', { class: 'baris-medan jarak-bawah' }, fFail.el, fStatus.el), btnPratonton), hasil);
+  }
+
   function binaImportCsv(wadah) {
     var fFail = medanFail('i-fail', 'Fail CSV', '.csv,text/csv');
     var fAgama = medan('i-agama', 'Agama (untuk semua baris)', { pilihan: pilihan(AGAMA), nilai: 'Islam' });
@@ -1549,29 +1703,9 @@
       var nombor = ++urutan;
       fail.text().then(function (teks) {
         var payload = { baris: barisDaripadaCsv(teks), agama: fAgama.input.value, status_orientasi: fStatus.input.value, nama_fail: fail.name };
-        mintaImport(btnPratonton, 'import.pesakit', payload, function (d) { if (nombor === urutan) lukisPratonton(d, payload); });
+        mintaImport(btnPratonton, 'import.pesakit', payload, function (d) { if (nombor === urutan) lukisPratontonImport(hasil, d, payload, function () { fFail.input.value = ''; }); });
       }).catch(function (e) { hasil.replaceChildren(bannerRalat(e.message)); });
     } });
-    function lukisPratonton(d, payload) {
-      var btnSahkan = h('button', { type: 'button', class: 'btn', id: 'btn-sahkan-import', disabled: !d.sah || d.masalah.length > 0, teks: 'Sahkan import (' + d.sah + ' rekod)', onclick: function () {
-        mintaImport(btnSahkan, 'import.pesakit', Object.assign({ sahkan: true }, payload), function (h2) {
-          hasil.replaceChildren(h('div', { class: 'banner banner-ok', role: 'status' }, ikon('circle-check'),
-            h('span', { teks: h2.disimpan + ' baris diimport, ' + h2.dilangkau.length + ' dilangkau.' })));
-          fFail.input.value = '';
-        });
-      } });
-      // replaceChildren menulis "null" sebagai teks, jadi bahagian kosong mesti ditapis.
-      hasil.replaceChildren.apply(hasil, [
-        h('div', { class: 'kad jarak-bawah' }, h('h2', { teks: 'Pratonton' }),
-          h('p', { teks: 'Baris dalam fail: ' + d.jumlah_baris + '. Sah: ' + d.sah + '. Dilangkau (pendua): ' + d.dilangkau.length + '. Bermasalah: ' + d.masalah.length + '.' })),
-        senaraiMasalah('Baris bermasalah. Betulkan fail, kemudian pratonton semula', d.masalah, 'banner-ralat'),
-        senaraiMasalah('Baris dilangkau', d.dilangkau, 'banner-amaran'),
-        d.ringkasan.length ? jadual('Ringkasan import', ['Wad', 'Bulan', 'Rekod'], d.ringkasan.map(function (r) {
-          return h('tr', null, h('td', { teks: r.wad_kod }), h('td', { teks: NAMA_BULAN[r.bulan - 1] + ' ' + r.tahun }), h('td', { class: 'kanan', teks: String(r.bil) }));
-        })) : null,
-        h('div', { class: 'bar-tindakan' }, btnSahkan)
-      ].filter(Boolean));
-    }
     [fFail, fAgama, fStatus].forEach(function (f) { f.input.addEventListener('change', function () { urutan++; hasil.replaceChildren(); }); });
     wadah.replaceChildren(h('div', { class: 'kad jarak-bawah' },
       h('p', { class: 'muted', teks: 'Lajur diperlukan: NAMA PESAKIT (Huruf Besar), MRN, ADMISSION_DATETIME (DD/MM/YYYY), WAD. Lajur BULAN dan TAHUN disemak jika ada.' }),

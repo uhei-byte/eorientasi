@@ -171,7 +171,7 @@ test('import CSV: baris bermasalah dilaporkan dengan nombor baris; sahkan ditola
 test('import CSV: status Tidak Diberi tidak dibenarkan, had saiz, dan formula kekal teks', () => {
   const s = sedia();
   gagal(s, 'import.pesakit', imp([barisCsv(1)], { status_orientasi: 'Tidak Diberi' }), 'VALIDASI');
-  gagal(s, 'import.pesakit', imp(Array.from({ length: 501 }, (_, i) => barisCsv(i))), 'VALIDASI');
+  gagal(s, 'import.pesakit', imp(Array.from({ length: 2001 }, (_, i) => barisCsv(i))), 'VALIDASI');
   ok(s, 'import.pesakit', imp([barisCsv(1, { nama: '=1+1' })], { sahkan: true }));
   assert.equal(tab(s, 'Pesakit')[0][5], '=1+1');
 });

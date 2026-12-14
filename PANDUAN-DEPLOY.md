@@ -84,6 +84,7 @@ Selepas ini, setiap perubahan yang dikomit ke GitHub diterbitkan secara automati
 
 26. **Import Data > Kiraan harian lama (Excel)**: pilih fail borang Excel lama. Semak wad, tahun dan jumlah setiap bulan berbanding fail asal, kemudian **Sahkan import**. Ulang untuk setiap fail wad.
 27. **Import Data > Senarai pesakit (CSV)**: daripada pangkalan data lama, **File > Download > Comma-separated values (.csv)**, kemudian muat naik. Semak pratonton. Tarikh mesti format `DD/MM/YYYY`. Jika ada baris bermasalah, betulkan fail asal dan pratonton semula.
+    Untuk laporan bulanan daripada sistem hospital ("Data Patient Muslim By Ward"), guna **Import Data > Laporan hospital bulanan (Excel)**: simpan fail sebagai `.xlsx` dahulu. Lihat [MANUAL.md](MANUAL.md).
 28. Penting: bagi mana-mana **wad dan bulan yang ada rekod pesakit**, borang dikira daripada rekod pesakit sahaja, bukan daripada kiraan Excel lama. Selepas import, bandingkan **Borang Bulanan** dengan fail asal untuk bulan yang bertindih.
 29. **Senarai Pesakit**: tapis status **Belum Ditetapkan** dan tetapkan status sebenar. Selagi ada, sistem memaparkan amaran "% belum muktamad".
 30. Padam fail CSV yang dimuat turun daripada komputer (ia mengandungi nama pesakit).

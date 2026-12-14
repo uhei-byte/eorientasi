@@ -317,7 +317,7 @@ test('STRUKTUR: setiap action selain login/logout mempunyai senarai role yang sa
     assert.ok(d.roles.every((r) => ['ADMIN', 'PEMERHATI'].includes(r)), a);
   }
   // setiap action yang mengubah data mesti ditanda `tulis` (dikunci LockService)
-  for (const a of nama) assert.equal(!!g.ACTIONS[a].tulis, /\.(create|createBatch|update|susun|delete)$|^import\.|^backup\.sekarang$/.test(a), 'tanda tulis: ' + a);
+  for (const a of nama) assert.equal(!!g.ACTIONS[a].tulis, /\.(create|createBatch|update|susun|delete|tandaDiberi)$|^import\.|^backup\.sekarang$/.test(a), 'tanda tulis: ' + a);
 });
 
 test('PERMINTAAN: bentuk body tak sah ditolak dengan ralat terkawal', () => {

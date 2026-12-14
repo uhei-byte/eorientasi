@@ -7,7 +7,7 @@
  * kemudian run `setupSystem` SEKALI. Selamat dijalankan semula (idempotent).
  */
 
-var VERSI = '1.0';
+var VERSI = '1.1';
 
 // ============================================================================
 // 1. SKEMA (BSD seksyen 3 dan 6)
@@ -409,7 +409,7 @@ var HAD_AUDIT_TOKEN_TAK_SAH = 20;   // elak AuditLog dibanjiri token palsu
 var HAD_CACHE_SAAT = 21600;         // had CacheService (6 jam)
 var AWALAN_SESI = 'sesi_';
 var AWALAN_GAGAL = 'gagal_';
-var BADAN_MAKS = 100000;            // aksara, tolak permintaan lebih besar
+var BADAN_MAKS = 500000;            // aksara, tolak permintaan lebih besar (import 2000 baris kira-kira 250 ribu)
 
 var _tetapanCache = null;
 var _kunciDipegang = false;
@@ -1226,6 +1226,8 @@ function aksiPesakitList_(payload) {
 
   var jumlahHalaman = Math.max(1, Math.ceil(tapis.length / SAIZ_HALAMAN));
   var halaman = Math.min(Math.max(1, Math.floor(Number(payload.halaman) || 1)), jumlahHalaman);
+  // Tanda pukal hanya untuk satu wad dan satu bulan; carian dan tapisan status tidak mengecilkannya.
+  var belumBulan = wad && tahun && bulan ? belumDitetapkan_(semua, wad, tahun, bulan).length : null;
   var petaAlasan = {};
   bacaAlasan_().forEach(function (a) { petaAlasan[a.alasan_id] = a.nama; });
   var tahunAda = {};
@@ -1236,8 +1238,48 @@ function aksiPesakitList_(payload) {
     jumlah: tapis.length,
     halaman: halaman,
     jumlah_halaman: jumlahHalaman,
+    belum_bulan: belumBulan,
     tahun_ada: Object.keys(tahunAda).sort().reverse()
   };
+}
+
+function belumDitetapkan_(rekod, wad, tahun, bulan) {
+  return rekod.filter(function (p) {
+    return !p.is_deleted && p.wad_kod === wad && p.status_orientasi === 'Belum Ditetapkan' &&
+      Number(p.tarikh_masuk.slice(0, 4)) === tahun && Number(p.tarikh_masuk.slice(5, 7)) === bulan;
+  });
+}
+
+/**
+ * Tanda semua rekod "Belum Ditetapkan" bagi SATU wad dan bulan sebagai Diberi. Status lain tidak disentuh.
+ * `jangkaan` ialah bilangan yang Admin sahkan pada skrin: jika sudah berubah, tiada apa ditulis.
+ */
+function aksiPesakitTandaDiberi_(payload, ctx) {
+  var wad = typeof payload.wad_kod === 'string' ? payload.wad_kod : '';
+  var tahun = Number(payload.tahun) || 0;
+  var bulan = Number(payload.bulan) || 0;
+  if (!wad || tahun < 2000 || tahun > 2100 || bulan < 1 || bulan > 12 || Math.floor(bulan) !== bulan) {
+    throw ralat_('VALIDASI', 'Pilih satu wad, bulan dan tahun', 'wad_kod');
+  }
+  var sasaran = belumDitetapkan_(bacaPesakit_(), wad, tahun, bulan);
+  if (!sasaran.length) throw ralat_('VALIDASI', 'Tiada rekod Belum Ditetapkan untuk wad dan bulan ini', 'wad_kod');
+  if (Number(payload.jangkaan) !== sasaran.length) {
+    throw ralat_('BERUBAH', 'Bilangan rekod sudah berubah (kini ' + sasaran.length + '). Semak senarai dan cuba semula.', 'jangkaan');
+  }
+  var sheet = dapatkanSpreadsheet_().getSheetByName('Pesakit');
+  var kini = new Date().toISOString();
+  // Tulis setiap lajur sebagai satu julat: ratusan setValue berasingan terlalu lambat pada Sheet sebenar.
+  var nomborBaris = sasaran.map(function (p) { return p._baris; });
+  var mula = Math.min.apply(null, nomborBaris);
+  var bilBaris = Math.max.apply(null, nomborBaris) - mula + 1;
+  [['status_orientasi', 'Diberi'], ['updated_at', kini], ['updated_by', ctx.pengguna.email]].forEach(function (x) {
+    var julat = sheet.getRange(mula, indeksLajur_('Pesakit', x[0]) + 1, bilBaris, 1);
+    var nilai = julat.getValues().map(function (r) { return [nilaiSel_(r[0])]; });
+    nomborBaris.forEach(function (n) { nilai[n - mula] = [x[1]]; });
+    julat.setValues(nilai.map(function (r) { return [sel_(r[0])]; }));
+  });
+  auditTulis_(ctx.pengguna.email, 'PESAKIT_EDIT', 'Pesakit', '', sasaran.length + ' rekod ditanda Diberi (wad ' + wad + ', ' + bulan + '/' + tahun + ')');
+  return { bil: sasaran.length };
 }
 
 function aksiPesakitCreate_(payload, ctx) {
@@ -1627,7 +1669,7 @@ function aksiDashboard_(payload) {
 // 8G. IMPORT (F-06, F-12, S-07). Admin sahaja. Semua atau tiada.
 // ============================================================================
 
-var HAD_BARIS_IMPORT = 500;
+var HAD_BARIS_IMPORT = 2000;       // laporan bulanan hospital: kira-kira 700 baris wad
 var BULAN_DIKENALI = {
   JANUARI: 1, JANUARY: 1, JAN: 1, FEBRUARI: 2, FEBRUARY: 2, FEB: 2, MAC: 3, MARCH: 3, MAR: 3, APRIL: 4, APR: 4,
   MEI: 5, MAY: 5, JUN: 6, JUNE: 6, JULAI: 7, JULY: 7, JUL: 7, OGOS: 8, AUGUST: 8, AUG: 8, OGO: 8,
@@ -1915,6 +1957,7 @@ var ACTIONS = {
   'pesakit.createBatch': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitCreateBatch_ },
   'pesakit.update': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitUpdate_ },
   'pesakit.delete': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitDelete_ },
+  'pesakit.tandaDiberi': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitTandaDiberi_ },
   // Agregat sahaja (tiada nama/MRN): boleh dibaca Pemerhati. cache = disimpan 5 minit (BSD Pesakit).
   'borang.pilihan': { roles: SEMUA_ROLE, cache: true, handler: aksiBorangPilihan_ },
   'borangBulanan': { roles: SEMUA_ROLE, cache: true, handler: aksiBorangBulanan_ },
