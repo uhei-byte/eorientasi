@@ -79,10 +79,10 @@ test('Code.gs tiada e-mel dikeraskan dan tiada rahsia/kunci', () => {
 test('Code.gs: tulis selalu melalui LockService; tiada akses Sheet terus dalam handler action selain pembantu', () => {
   assert.match(codeGs, /LockService\.getScriptLock\(\)/);
   // setiap action tulis ditanda dan dibungkus
-  assert.match(codeGs, /def\.tulis \? dalamKunci_/);
+  assert.match(codeGs, /if \(def\.tulis\) \{\s*data = dalamKunci_\(jalan\)/);
   const tulisAction = [...codeGs.matchAll(/'([\w.]+)':\s*\{[^}]*tulis:\s*true/g)].map((m) => m[1]);
   assert.ok(tulisAction.length >= 8, 'action tulis: ' + tulisAction.join(', '));
-  const semuaTulis = [...codeGs.matchAll(/'([\w]+\.(?:create|createBatch|update|susun|delete))':\s*\{/g)].map((m) => m[1]);
+  const semuaTulis = [...codeGs.matchAll(/'([\w]+\.(?:create|createBatch|update|susun|delete)|import\.\w+|backup\.sekarang)':\s*\{/g)].map((m) => m[1]);
   assert.deepEqual(tulisAction.sort(), semuaTulis.sort());
 });
 

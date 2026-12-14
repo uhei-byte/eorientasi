@@ -125,6 +125,7 @@ class MockSpreadsheet {
     this.sheets = [];
     this.insertSheet(namaTabLalai || 'Sheet1');
   }
+  getId() { return 'SHEET_1'; }
   getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; }
   getSheets() { return this.sheets.slice(); }
   insertSheet(n) {
@@ -185,7 +186,19 @@ function binaGlobal(opsi) {
         let i = 0;
         return { hasNext: () => i < f.length, next: () => f[i++] };
       },
-      createFolder(n) { const f = { name: n, id: 'FOLDER_' + (folders.length + 1), getId() { return this.id; }, getName() { return this.name; } }; folders.push(f); return f; },
+      createFolder(n) {
+        const f = { name: n, id: 'FOLDER_' + (folders.length + 1), fail: [], getId() { return this.id; }, getName() { return this.name; },
+          getFiles() { const a = this.fail.filter((x) => !x.dibuang); let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] }; } };
+        folders.push(f); return f;
+      },
+      getFileById(id) {
+        if (id !== 'SHEET_1') throw new Error('Fail tak jumpa');
+        return { makeCopy(nama, folder) {
+          if (ctx.salinGagal) throw new Error('Drive penuh');
+          const salin = { nama, dibuang: false, getName() { return this.nama; }, setTrashed(b) { this.dibuang = b; } };
+          folder.fail.push(salin); return salin;
+        } };
+      },
       getFolderById(id) { const f = folders.find((x) => x.id === id); if (!f) throw new Error('Folder tak jumpa'); return f; },
     },
     ScriptApp: {

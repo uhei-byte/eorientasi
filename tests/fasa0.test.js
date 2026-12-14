@@ -245,12 +245,15 @@ test('ujiSetup: GAGAL sebelum setup dijalankan', () => {
   assert.ok(r.semak.some((s) => s.nama === 'Tab Pengguna' && !s.ok));
 });
 
-test('backupMingguan ialah stub jujur: log "belum dilaksanakan" dan tidak buat salinan', () => {
-  const { g, ctx, folders } = binaGlobal();
+test('backupMingguan: buat satu salinan dalam folder backup dan rekod masanya', () => {
+  const { g, ss, folders } = binaGlobal();
   g.setupSystem();
   g.backupMingguan();
-  assert.ok(ctx.logs.some((l) => /belum dilaksanakan/.test(l)));
   assert.equal(folders.length, 1);
+  assert.equal(folders[0].fail.length, 1);
+  assert.match(folders[0].fail[0].nama, /^Backup 2026-12-09 /);
+  const tet = ss.getSheetByName('Tetapan').jadual().find((r) => r[0] === 'backup_terakhir');
+  assert.match(String(tet[1]), /^2026-12-09T/);
 });
 
 test('doGet: pulang status JSON tanpa data', () => {

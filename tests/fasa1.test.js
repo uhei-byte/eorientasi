@@ -294,11 +294,11 @@ test('AKSES TANPA KEBENARAN: Pemerhati ditolak di server untuk semua action Admi
   assert.equal(panggil(s, 'me', tM).data.pengguna.role, 'PEMERHATI');
 });
 
-test('AKSES: tanpa token ke action berkuasa -> SESI_TAMAT; deny-by-default untuk action tak dikenali (dashboard, import.*)', () => {
+test('AKSES: tanpa token ke action berkuasa -> SESI_TAMAT; deny-by-default untuk action tak dikenali', () => {
   const s = sedia();
   const tA = masukSebagai(s, ADMIN);
   assert.equal(panggil(s, 'pengguna.list', null).error.code, 'SESI_TAMAT');
-  for (const a of ['pesakit.export', 'borangBulanan', 'import.csv', 'dashboard', 'backupSekarang', '', 'LOGIN', ' login', 'pengguna.delete', '__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+  for (const a of ['pesakit.export', 'borang', 'import.csv', 'audit.padam', 'backupSekarang', '', 'LOGIN', ' login', 'pengguna.delete', '__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
     assert.equal(panggil(s, a, tA, {}).error.code, 'ACTION_TAK_DIKENALI', JSON.stringify(a));
   }
   for (const a of [undefined, null, 5, {}, ['login'], true]) {
@@ -317,7 +317,7 @@ test('STRUKTUR: setiap action selain login/logout mempunyai senarai role yang sa
     assert.ok(d.roles.every((r) => ['ADMIN', 'PEMERHATI'].includes(r)), a);
   }
   // setiap action yang mengubah data mesti ditanda `tulis` (dikunci LockService)
-  for (const a of nama) assert.equal(!!g.ACTIONS[a].tulis, /\.(create|createBatch|update|susun|delete)$/.test(a), 'tanda tulis: ' + a);
+  for (const a of nama) assert.equal(!!g.ACTIONS[a].tulis, /\.(create|createBatch|update|susun|delete)$|^import\.|^backup\.sekarang$/.test(a), 'tanda tulis: ' + a);
 });
 
 test('PERMINTAAN: bentuk body tak sah ditolak dengan ralat terkawal', () => {

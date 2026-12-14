@@ -7,7 +7,7 @@
  * kemudian run `setupSystem` SEKALI. Selamat dijalankan semula (idempotent).
  */
 
-var VERSI = 'fasa-3';
+var VERSI = '1.0';
 
 // ============================================================================
 // 1. SKEMA (BSD seksyen 3 dan 6)
@@ -263,9 +263,22 @@ function pasangTriggerBackup() {
   return { dipasang: true, jumlah: 1 };
 }
 
-/** Pengendali trigger mingguan. BELUM DILAKSANAKAN: dibina dalam Fasa 7 (IPD 7.2). */
+/** Pengendali trigger mingguan (F-13). Kegagalan direkod dalam audit, bukan didiamkan. */
 function backupMingguan() {
-  Logger.log('backupMingguan: belum dilaksanakan (Fasa 7). Tiada salinan dibuat.');
+  try {
+    var h = buatBackup_('sistem', 'mingguan');
+    Logger.log('Backup siap: ' + h.nama);
+  } catch (e) {
+    var sebab = e && e._api ? e.mesej : String(e && e.message ? e.message : e);
+    auditTulis_('sistem', 'BACKUP', 'Sheet', '', 'GAGAL: ' + sebab);
+    Logger.log('Backup GAGAL: ' + sebab);
+    throw new Error('Backup gagal: ' + sebab); // supaya Google menghantar e-mel kegagalan trigger kepada pemilik
+  }
+}
+
+/** Untuk diuji terus dari editor Apps Script. */
+function backupSekarang() {
+  backupMingguan();
 }
 
 function setupSystem() {
@@ -1296,6 +1309,547 @@ function aksiPesakitDelete_(payload, ctx) {
 }
 
 // ============================================================================
+// 8E. AGREGAT DAN BORANG (F-07, F-08). Hanya angka: TIADA nama, MRN atau catatan dipulangkan.
+// ============================================================================
+
+var NAMA_BULAN = ['JANUARI', 'FEBRUARI', 'MAC', 'APRIL', 'MEI', 'JUN', 'JULAI', 'OGOS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DISEMBER'];
+var WAD_SEMUA = 'SEMUA';
+
+function bacaKiraanLama_() {
+  var sheet = dapatkanSpreadsheet_().getSheetByName('KiraanLama');
+  return bacaBarisMentah_(sheet, SKEMA.KiraanLama.length).map(function (r) {
+    return { kiraan_id: String(r[0]), wad_kod: String(r[1]), tarikh: teksTarikh_(r[2]),
+      dimasukkan: Number(r[3]) || 0, tidak_diberi: Number(r[4]) || 0, alasan_teks: String(r[5] === 0 ? '' : r[5] || '') };
+  }).filter(function (k) { return k.kiraan_id !== ''; });
+}
+
+/** Peraturan % (PRD seksyen 5): Diberi x 100 / Dimasukkan, 0 jika tiada kemasukan, dua tempat perpuluhan. */
+function peratus_(diberi, dimasukkan) {
+  return dimasukkan ? Math.round(diberi * 10000 / dimasukkan) / 100 : 0;
+}
+
+function selKosong_() { return { dimasukkan: 0, tidak_diberi: 0, diberi: 0, belum: 0, alasan: {}, teks: [] }; }
+
+function tambahSel_(sasaran, s) {
+  sasaran.dimasukkan += s.dimasukkan;
+  sasaran.tidak_diberi += s.tidak_diberi;
+  sasaran.diberi += s.diberi;
+  sasaran.belum += s.belum;
+  Object.keys(s.alasan).forEach(function (k) { sasaran.alasan[k] = (sasaran.alasan[k] || 0) + s.alasan[k]; });
+  return sasaran;
+}
+
+/**
+ * Kiraan harian semua wad. peta[wad_kod][tahun][bulan] = { sumber, hari: { 1..31: sel } }.
+ * Peraturan sumber data (BSD seksyen 3): bagi satu wad dalam satu bulan, jika ada sebarang rekod
+ * Pesakit (Islam, tidak dipadam), hanya Pesakit dikira dan KiraanLama diabaikan.
+ */
+function agregat_() {
+  var peta = {};
+  var namaAlasan = {};
+  bacaAlasan_().forEach(function (a) { namaAlasan[a.alasan_id] = a.nama; });
+
+  function bulanan(wad, tarikh, sumber) {
+    var t = tarikh.slice(0, 4), b = Number(tarikh.slice(5, 7));
+    var w = hasOwn_(peta, wad) ? peta[wad] : (peta[wad] = {});
+    var th = hasOwn_(w, t) ? w[t] : (w[t] = {});
+    return th[b] || (th[b] = { sumber: sumber, hari: {} });
+  }
+  function selHari(bln, tarikh) {
+    var d = Number(tarikh.slice(8, 10));
+    return bln.hari[d] || (bln.hari[d] = selKosong_());
+  }
+
+  bacaPesakit_().forEach(function (p) {
+    if (p.is_deleted || p.agama !== 'Islam' || !/^\d{4}-\d{2}-\d{2}$/.test(p.tarikh_masuk)) return;
+    var sel = selHari(bulanan(p.wad_kod, p.tarikh_masuk, 'Pesakit'), p.tarikh_masuk);
+    sel.dimasukkan += 1;
+    if (p.status_orientasi === 'Diberi') sel.diberi += 1;
+    else if (p.status_orientasi === 'Tidak Diberi') {
+      sel.tidak_diberi += 1;
+      var nama = hasOwn_(namaAlasan, p.alasan_id) ? namaAlasan[p.alasan_id] : 'Alasan tidak direkod';
+      sel.alasan[nama] = (sel.alasan[nama] || 0) + 1;
+    } else sel.belum += 1;
+  });
+
+  bacaKiraanLama_().forEach(function (k) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k.tarikh)) return;
+    var bln = bulanan(k.wad_kod, k.tarikh, 'KiraanLama');
+    if (bln.sumber !== 'KiraanLama') return; // bulan ini sudah ada rekod Pesakit
+    var sel = selHari(bln, k.tarikh);
+    sel.dimasukkan += k.dimasukkan;
+    sel.tidak_diberi += k.tidak_diberi;
+    sel.diberi += k.dimasukkan - k.tidak_diberi;
+    if (k.alasan_teks) sel.teks.push(k.alasan_teks);
+  });
+  return peta;
+}
+
+function bulanAgregat_(peta, wad, tahun, bulan) {
+  var w = hasOwn_(peta, wad) ? peta[wad] : null;
+  return w && w[String(tahun)] && w[String(tahun)][bulan] ? w[String(tahun)][bulan] : null;
+}
+
+/** Jumlah satu bulan bagi senarai wad. */
+function jumlahBulan_(peta, senaraiKod, tahun, bulan) {
+  var j = selKosong_();
+  senaraiKod.forEach(function (kod) {
+    var b = bulanAgregat_(peta, kod, tahun, bulan);
+    if (b) Object.keys(b.hari).forEach(function (d) { tambahSel_(j, b.hari[d]); });
+  });
+  return j;
+}
+
+function barisBorang_(s) {
+  return { dimasukkan: s.dimasukkan, tidak_diberi: s.tidak_diberi, diberi: s.diberi, peratus: peratus_(s.diberi, s.dimasukkan) };
+}
+
+function teksAlasan_(sel) {
+  return Object.keys(sel.alasan).sort().map(function (n) { return n + ' (' + sel.alasan[n] + ')'; });
+}
+
+function sahkanTahun_(v) {
+  var t = Number(v);
+  if (!(t >= TAHUN_MIN && t <= TAHUN_MAKS) || t !== Math.floor(t)) throw ralat_('VALIDASI', 'Pilih tahun', 'tahun');
+  return t;
+}
+
+function sahkanBulan_(v) {
+  var b = Number(v);
+  if (!(b >= 1 && b <= 12) || b !== Math.floor(b)) throw ralat_('VALIDASI', 'Pilih bulan', 'bulan');
+  return b;
+}
+
+function cariWad_(senaraiWad, kod) {
+  for (var i = 0; i < senaraiWad.length; i++) { if (senaraiWad[i].kod === kod) return senaraiWad[i]; }
+  throw ralat_('VALIDASI', 'Pilih wad', 'wad_kod');
+}
+
+function pegawaiUntuk_(kod, tahun) {
+  var nama = '';
+  bacaPegawaiWad_().forEach(function (p) { if (p.wad_kod === kod && Number(p.tahun) === tahun) nama = p.nama_pegawai; });
+  return nama;
+}
+
+/** Pilihan penapis untuk borang dan dashboard. Dibaca oleh kedua-dua role: kod dan nama wad sahaja. */
+function aksiBorangPilihan_() {
+  var hariIni = tarikhHariIni_();
+  var tahunAda = {};
+  var terkini = '';
+  var peta = agregat_();
+  Object.keys(peta).forEach(function (wad) {
+    Object.keys(peta[wad]).forEach(function (t) {
+      tahunAda[t] = true;
+      Object.keys(peta[wad][t]).forEach(function (b) {
+        var k = t + '-' + (Number(b) < 10 ? '0' : '') + b;
+        if (k > terkini) terkini = k;
+      });
+    });
+  });
+  tahunAda[hariIni.slice(0, 4)] = true;
+  return {
+    wad: bacaWad_().map(function (w) { return { kod: w.kod, nama_paparan: w.nama_paparan, aktif: w.aktif }; }),
+    tahun_ada: Object.keys(tahunAda).sort().reverse().map(Number),
+    tahun_semasa: Number(hariIni.slice(0, 4)),
+    bulan_semasa: Number(hariIni.slice(5, 7)),
+    terkini: terkini ? { tahun: Number(terkini.slice(0, 4)), bulan: Number(terkini.slice(5, 7)) } : null
+  };
+}
+
+function aksiBorangBulanan_(payload) {
+  var wad = cariWad_(bacaWad_(), payload.wad_kod);
+  var tahun = sahkanTahun_(payload.tahun);
+  var bulan = sahkanBulan_(payload.bulan);
+  var b = bulanAgregat_(agregat_(), wad.kod, tahun, bulan);
+  var jumlah = selKosong_();
+  var baris = [];
+  for (var d = 1; d <= 31; d++) { // sentiasa 31 baris, seperti Excel (AFD seksyen 6)
+    var sel = b && b.hari[d] ? b.hari[d] : selKosong_();
+    tambahSel_(jumlah, sel);
+    var rekod = barisBorang_(sel);
+    rekod.hari = d;
+    rekod.alasan = teksAlasan_(sel).concat(sel.teks);
+    baris.push(rekod);
+  }
+  return {
+    hospital: tetapan_().nama_hospital || '',
+    wad_kod: wad.kod, wad_nama: wad.nama_paparan, tahun: tahun, bulan: bulan,
+    bulan_teks: NAMA_BULAN[bulan - 1] + ' ' + tahun,
+    pegawai: pegawaiUntuk_(wad.kod, tahun),
+    baris: baris,
+    jumlah: Object.assign(barisBorang_(jumlah), { alasan: teksAlasan_(jumlah) }),
+    belum_ditetapkan: jumlah.belum,
+    sumber: b ? b.sumber : ''
+  };
+}
+
+function aksiBorangTahunan_(payload) {
+  var senaraiWad = bacaWad_();
+  var semua = payload.wad_kod === WAD_SEMUA;
+  var wad = semua ? null : cariWad_(senaraiWad, payload.wad_kod);
+  var kod = semua ? senaraiWad.map(function (w) { return w.kod; }) : [wad.kod];
+  var tahun = sahkanTahun_(payload.tahun);
+  var peta = agregat_();
+  var jumlah = selKosong_();
+  var baris = NAMA_BULAN.map(function (nama, i) {
+    var s = jumlahBulan_(peta, kod, tahun, i + 1);
+    tambahSel_(jumlah, s);
+    var r = barisBorang_(s);
+    r.bulan = nama;
+    return r;
+  });
+  return {
+    hospital: tetapan_().nama_hospital || '',
+    wad_kod: semua ? WAD_SEMUA : wad.kod,
+    wad_nama: semua ? 'SEMUA WAD (KESELURUHAN)' : wad.nama_paparan,
+    tahun: tahun,
+    bulan_teks: 'JANUARI HINGGA DISEMBER ' + tahun,
+    pegawai: semua ? '' : pegawaiUntuk_(wad.kod, tahun),
+    baris: baris,
+    jumlah: barisBorang_(jumlah),
+    belum_ditetapkan: jumlah.belum
+  };
+}
+
+// ============================================================================
+// 8F. DASHBOARD (F-09, S-02). Agregat sahaja.
+// ============================================================================
+
+function aksiDashboard_(payload) {
+  var senaraiWad = bacaWad_();
+  var tahun = sahkanTahun_(payload.tahun);
+  var bulan = payload.bulan ? sahkanBulan_(payload.bulan) : 0;
+  var wadDipilih = payload.wad_kod ? cariWad_(senaraiWad, payload.wad_kod).kod : '';
+  var semuaKod = senaraiWad.map(function (w) { return w.kod; });
+  var kod = wadDipilih ? [wadDipilih] : semuaKod;
+  var peta = agregat_();
+  var julatBulan = bulan ? [bulan] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+  var bulanan = [];
+  for (var m = 1; m <= 12; m++) {
+    var sb = jumlahBulan_(peta, kod, tahun, m);
+    bulanan.push(Object.assign(barisBorang_(sb), { bulan: m, belum: sb.belum }));
+  }
+
+  var kad = selKosong_();
+  julatBulan.forEach(function (m) { tambahSel_(kad, jumlahBulan_(peta, kod, tahun, m)); });
+
+  // Paparan harian: bulan dipilih, atau bulan terkini yang ada data dalam tahun itu.
+  var bulanHarian = bulan;
+  if (!bulanHarian) {
+    for (var i = 11; i >= 0; i--) { if (bulanan[i].dimasukkan) { bulanHarian = i + 1; break; } }
+    if (!bulanHarian) bulanHarian = 1;
+  }
+  var bilHari = new Date(Date.UTC(tahun, bulanHarian, 0)).getUTCDate();
+  var harian = [];
+  for (var d = 1; d <= bilHari; d++) {
+    var h = selKosong_();
+    kod.forEach(function (k) {
+      var b = bulanAgregat_(peta, k, tahun, bulanHarian);
+      if (b && b.hari[d]) tambahSel_(h, b.hari[d]);
+    });
+    harian.push(Object.assign(barisBorang_(h), { hari: d }));
+  }
+
+  var tahunSemua = {};
+  kod.forEach(function (k) { Object.keys(peta[k] || {}).forEach(function (t) { tahunSemua[t] = true; }); });
+  var tahunan = Object.keys(tahunSemua).sort().map(function (t) {
+    var s = selKosong_();
+    for (var m = 1; m <= 12; m++) tambahSel_(s, jumlahBulan_(peta, kod, t, m));
+    return Object.assign(barisBorang_(s), { tahun: Number(t) });
+  });
+
+  // Perbandingan dan jadual sentiasa semua wad (penapis wad hanya mempengaruhi kad dan trend).
+  var perbandingan = senaraiWad.map(function (w) {
+    var s = selKosong_();
+    julatBulan.forEach(function (m) { tambahSel_(s, jumlahBulan_(peta, [w.kod], tahun, m)); });
+    return Object.assign(barisBorang_(s), { wad_kod: w.kod });
+  });
+  var jadual = senaraiWad.map(function (w) {
+    var sel = [];
+    for (var m = 1; m <= 12; m++) sel.push(barisBorang_(jumlahBulan_(peta, [w.kod], tahun, m)));
+    return { wad_kod: w.kod, bulan: sel };
+  });
+
+  var alasan = Object.keys(kad.alasan).map(function (n) { return { nama: n, bil: kad.alasan[n] }; })
+    .sort(function (a, b) { return b.bil - a.bil || (a.nama < b.nama ? -1 : 1); }).slice(0, 8);
+
+  return {
+    tahun: tahun, bulan: bulan, wad_kod: wadDipilih, bulan_harian: bulanHarian,
+    kad: barisBorang_(kad),
+    belum_ditetapkan: kad.belum,
+    harian: harian, bulanan: bulanan, tahunan: tahunan,
+    perbandingan: perbandingan, jadual: jadual, alasan_teratas: alasan,
+    ada_data: tahunan.some(function (t) { return t.tahun === tahun && t.dimasukkan > 0; }) ||
+      perbandingan.some(function (p) { return p.dimasukkan > 0; })
+  };
+}
+
+// ============================================================================
+// 8G. IMPORT (F-06, F-12, S-07). Admin sahaja. Semua atau tiada.
+// ============================================================================
+
+var HAD_BARIS_IMPORT = 500;
+var BULAN_DIKENALI = {
+  JANUARI: 1, JANUARY: 1, JAN: 1, FEBRUARI: 2, FEBRUARY: 2, FEB: 2, MAC: 3, MARCH: 3, MAR: 3, APRIL: 4, APR: 4,
+  MEI: 5, MAY: 5, JUN: 6, JUNE: 6, JULAI: 7, JULY: 7, JUL: 7, OGOS: 8, AUGUST: 8, AUG: 8, OGO: 8,
+  SEPTEMBER: 9, SEP: 9, SEPT: 9, OKTOBER: 10, OCTOBER: 10, OKT: 10, OCT: 10, NOVEMBER: 11, NOV: 11,
+  DISEMBER: 12, DECEMBER: 12, DIS: 12, DEC: 12
+};
+
+/** "DD/MM/YYYY" (boleh diikuti masa) atau "YYYY-MM-DD" kepada ISO. '' jika tak sah. */
+function tarikhImport_(v) {
+  var t = String(v || '').trim();
+  var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T].*)?$/.exec(t);
+  var y, b, h;
+  if (m) { y = Number(m[3]); b = Number(m[2]); h = Number(m[1]); }
+  else {
+    m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T].*)?$/.exec(t);
+    if (!m) return '';
+    y = Number(m[1]); b = Number(m[2]); h = Number(m[3]);
+  }
+  var d = new Date(Date.UTC(y, b - 1, h));
+  if (d.getUTCFullYear() !== y || d.getUTCMonth() !== b - 1 || d.getUTCDate() !== h) return '';
+  return d.toISOString().slice(0, 10);
+}
+
+function namaFail_(v) {
+  return String(v || 'fail').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80) || 'fail';
+}
+
+/** Import senarai pesakit (CSV). payload = {baris:[{no,nama,mrn,tarikh,wad,bulan,tahun}], agama, status_orientasi, alasan_id, nama_fail, sahkan} */
+function aksiImportPesakit_(payload, ctx) {
+  var baris = payload.baris;
+  if (!Array.isArray(baris) || !baris.length) throw ralat_('VALIDASI', 'Fail tiada baris data', 'baris');
+  if (baris.length > HAD_BARIS_IMPORT) throw ralat_('VALIDASI', 'Maksimum ' + HAD_BARIS_IMPORT + ' baris sekali import. Pecahkan fail.', 'baris');
+  var agama = payload.agama || 'Islam';
+  if (VALIDASI_DROPDOWN.Pesakit.agama.indexOf(agama) < 0) throw ralat_('VALIDASI', 'Agama tidak sah', 'agama');
+  var status = payload.status_orientasi || 'Belum Ditetapkan';
+  if (status !== 'Diberi' && status !== 'Belum Ditetapkan') {
+    throw ralat_('VALIDASI', 'Status import mesti Diberi atau Belum Ditetapkan', 'status_orientasi');
+  }
+
+  var konteks = konteksPesakit_();
+  var rekod = bacaPesakit_();
+  var sediaAda = petaPendua_(rekod);
+  var dalamFail = {};
+  var masalah = [], dilangkau = [], sah = [], ringkasan = {};
+
+  baris.forEach(function (b, i) {
+    var x = b && typeof b === 'object' ? b : {};
+    var no = Number(x.no) || i + 2; // nombor baris dalam fail (baris 1 = tajuk lajur)
+    function ralatBaris(mesej) { masalah.push({ baris: no, mesej: mesej }); }
+    var tarikh = tarikhImport_(x.tarikh);
+    var wadKod = String(x.wad || '').replace(/\s+/g, '').toUpperCase();
+    if (!tarikh) return ralatBaris('Tarikh masuk tidak sah: guna DD/MM/YYYY');
+    var hasil = sahkanRekodPesakit_({ wad_kod: wadKod, tarikh_masuk: tarikh, nama: x.nama, mrn: x.mrn, agama: agama,
+      status_orientasi: status, alasan_id: '', catatan: '' }, konteks, null);
+    if (hasil.ralat.length) {
+      return ralatBaris(hasil.ralat.map(function (e) {
+        return e.medan === 'wad_kod' ? 'Wad tidak dikenali atau tidak aktif: ' + (wadKod.slice(0, 10) || '(kosong)') : e.mesej;
+      }).join('; '));
+    }
+    var bulanFail = String(x.bulan === undefined || x.bulan === null ? '' : x.bulan).trim().toUpperCase();
+    if (bulanFail) {
+      var nomborBulan = /^\d{1,2}$/.test(bulanFail) ? Number(bulanFail) : BULAN_DIKENALI[bulanFail];
+      if (nomborBulan !== Number(tarikh.slice(5, 7))) return ralatBaris('Lajur BULAN (' + bulanFail.slice(0, 12) + ') tidak sepadan dengan tarikh masuk');
+    }
+    var tahunFail = String(x.tahun === undefined || x.tahun === null ? '' : x.tahun).trim();
+    if (tahunFail && Number(tahunFail) !== Number(tarikh.slice(0, 4))) return ralatBaris('Lajur TAHUN (' + tahunFail.slice(0, 8) + ') tidak sepadan dengan tarikh masuk');
+
+    var r = hasil.rekod;
+    var kunci = kunciPendua_(r);
+    if (hasOwn_(sediaAda, kunci)) return dilangkau.push({ baris: no, mesej: 'Sudah wujud dalam sistem' });
+    if (hasOwn_(dalamFail, kunci)) return dilangkau.push({ baris: no, mesej: 'Pendua dengan baris ' + dalamFail[kunci] });
+    dalamFail[kunci] = no;
+    sah.push(r);
+    var k = r.wad_kod + '|' + r.tarikh_masuk.slice(0, 7);
+    ringkasan[k] = (ringkasan[k] || 0) + 1;
+  });
+
+  var laporan = {
+    jumlah_baris: baris.length, sah: sah.length, dilangkau: dilangkau, masalah: masalah,
+    ringkasan: Object.keys(ringkasan).sort().map(function (k) {
+      var p = k.split('|');
+      return { wad_kod: p[0], tahun: Number(p[1].slice(0, 4)), bulan: Number(p[1].slice(5, 7)), bil: ringkasan[k] };
+    }),
+    disimpan: 0
+  };
+  if (payload.sahkan !== true) return laporan;
+  if (masalah.length) throw ralat_('IMPORT_BERMASALAH', masalah.length + ' baris bermasalah. Tiada rekod diimport.', 'baris', masalah);
+  if (!sah.length) throw ralat_('VALIDASI', 'Tiada rekod baharu untuk diimport', 'baris');
+
+  var n = nomborPesakitSeterusnya_(rekod);
+  var kini = new Date().toISOString();
+  tambahBanyakBaris_(dapatkanSpreadsheet_().getSheetByName('Pesakit'), 'Pesakit', sah.map(function (r, i) {
+    var p = { pesakit_id: idPesakit_(n + i), tahun: Number(r.tarikh_masuk.slice(0, 4)), bulan: Number(r.tarikh_masuk.slice(5, 7)),
+      sumber: 'Import', created_at: kini, created_by: ctx.pengguna.email, updated_at: '', updated_by: '', is_deleted: false };
+    MEDAN_REKOD.forEach(function (k) { p[k] = r[k]; });
+    return SKEMA.Pesakit.map(function (k) { return p[k]; });
+  }));
+  auditTulis_(ctx.pengguna.email, 'IMPORT', 'Pesakit', '', sah.length + ' baris diimport, ' + dilangkau.length + ' dilangkau (fail ' + namaFail_(payload.nama_fail) + ')');
+  laporan.disimpan = sah.length;
+  return laporan;
+}
+
+/**
+ * Import kiraan harian lama (Excel). payload = {wad_kod, tahun, nama_fail, sahkan,
+ *   bulan:[{bulan, hari:[{hari, dimasukkan, tidak_diberi, alasan_teks}]}]}
+ * Bulan yang sudah ada rekod Pesakit atau KiraanLama dilangkau (elak kiraan berganda).
+ */
+function aksiImportKiraan_(payload, ctx) {
+  var wad = cariWad_(bacaWad_(), payload.wad_kod);
+  var tahun = sahkanTahun_(payload.tahun);
+  var senarai = payload.bulan;
+  if (!Array.isArray(senarai) || !senarai.length || senarai.length > 12) throw ralat_('VALIDASI', 'Tiada helaian bulan untuk diimport', 'bulan');
+
+  var adaPesakit = {}, adaLama = {};
+  bacaPesakit_().forEach(function (p) {
+    if (!p.is_deleted && p.agama === 'Islam' && p.wad_kod === wad.kod) adaPesakit[p.tarikh_masuk.slice(0, 7)] = true;
+  });
+  var lama = bacaKiraanLama_();
+  lama.forEach(function (k) { if (k.wad_kod === wad.kod) adaLama[k.tarikh.slice(0, 7)] = true; });
+
+  var masalah = [], laporanBulan = [], baris = [], sudah = {};
+  var hariIni = tarikhHariIni_();
+  senarai.forEach(function (b) {
+    var bulan = sahkanBulan_(b && b.bulan);
+    if (sudah[bulan]) throw ralat_('VALIDASI', 'Bulan berulang dalam fail', 'bulan');
+    sudah[bulan] = true;
+    var awalan = tahun + '-' + (bulan < 10 ? '0' : '') + bulan;
+    var hari = Array.isArray(b.hari) ? b.hari.slice(0, 31) : [];
+    var sendiri = [], jumlah = 0, tidak = 0, hariDilihat = {};
+    hari.forEach(function (h) {
+      var d = Number(h && h.hari);
+      function ralatHari(mesej) { masalah.push({ baris: NAMA_BULAN[bulan - 1] + ' hari ' + (h && h.hari), mesej: mesej }); }
+      var m = Number(h && h.dimasukkan || 0), x = Number(h && h.tidak_diberi || 0);
+      if (!(d >= 1 && d <= 31) || d !== Math.floor(d) || hariDilihat[d]) return ralatHari('Tarikh tidak sah atau berulang');
+      hariDilihat[d] = true;
+      if (!(m >= 0 && m <= 10000) || m !== Math.floor(m) || !(x >= 0) || x !== Math.floor(x)) return ralatHari('Angka mesti nombor bulat 0 atau lebih');
+      if (x > m) return ralatHari('Tidak diberi melebihi dimasukkan');
+      if (!m) return;
+      var tarikh = tarikhImport_(awalan + '-' + (d < 10 ? '0' : '') + d);
+      if (!tarikh) return ralatHari('Tarikh tidak wujud dalam bulan ini');
+      if (tarikh > hariIni) return ralatHari('Tarikh akan datang');
+      var teks = String(h.alasan_teks === 0 || !h.alasan_teks ? '' : h.alasan_teks).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
+      sendiri.push({ tarikh: tarikh, dimasukkan: m, tidak_diberi: x, alasan_teks: teks === '0' ? '' : teks });
+      jumlah += m; tidak += x;
+    });
+    var sebab = adaPesakit[awalan] ? 'Sudah ada rekod pesakit' : adaLama[awalan] ? 'Sudah diimport' : !sendiri.length ? 'Tiada data' : '';
+    laporanBulan.push({ bulan: bulan, dimasukkan: jumlah, tidak_diberi: tidak, diimport: !sebab, sebab: sebab });
+    if (!sebab) baris = baris.concat(sendiri);
+  });
+
+  var laporan = { wad_kod: wad.kod, tahun: tahun, bulan: laporanBulan, masalah: masalah, hari: baris.length, disimpan: 0 };
+  if (payload.sahkan !== true) return laporan;
+  if (masalah.length) throw ralat_('IMPORT_BERMASALAH', masalah.length + ' masalah. Tiada data diimport.', 'bulan', masalah);
+  if (!baris.length) throw ralat_('VALIDASI', 'Tiada bulan baharu untuk diimport', 'bulan');
+
+  var n = 0;
+  lama.forEach(function (k) { var m = /^K-(\d+)$/.exec(k.kiraan_id); if (m) n = Math.max(n, Number(m[1])); });
+  var kini = new Date().toISOString();
+  var fail = namaFail_(payload.nama_fail);
+  tambahBanyakBaris_(dapatkanSpreadsheet_().getSheetByName('KiraanLama'), 'KiraanLama', baris.map(function (r, i) {
+    var id = String(n + i + 1);
+    while (id.length < 6) id = '0' + id;
+    return ['K-' + id, wad.kod, r.tarikh, r.dimasukkan, r.tidak_diberi, r.alasan_teks, fail, kini, ctx.pengguna.email];
+  }));
+  var bil = laporanBulan.filter(function (b) { return b.diimport; }).length;
+  auditTulis_(ctx.pengguna.email, 'IMPORT', 'KiraanLama', '', baris.length + ' hari diimport, ' + bil + ' bulan, wad ' + wad.kod + ' ' + tahun + ' (fail ' + fail + ')');
+  laporan.disimpan = baris.length;
+  return laporan;
+}
+
+// ============================================================================
+// 8H. AUDIT DAN BACKUP (F-11, F-13, S-11). Admin sahaja.
+// ============================================================================
+
+var SAIZ_HALAMAN_AUDIT = 25;
+var AWALAN_BACKUP = 'Backup ';
+
+function aksiAuditList_(payload) {
+  var sheet = dapatkanSpreadsheet_().getSheetByName('AuditLog');
+  var semua = bacaBarisMentah_(sheet, SKEMA.AuditLog.length).map(function (r) {
+    return { masa: teksMasa_(r[1]), email: String(r[2]), tindakan: String(r[3]), entiti: String(r[4]), entiti_id: String(r[5]), ringkasan: String(r[6]) };
+  });
+  var dari = /^\d{4}-\d{2}-\d{2}$/.test(payload.dari || '') ? payload.dari : '';
+  var hingga = /^\d{4}-\d{2}-\d{2}$/.test(payload.hingga || '') ? payload.hingga : '';
+  var emel = typeof payload.email === 'string' ? payload.email : '';
+  var tindakan = typeof payload.tindakan === 'string' ? payload.tindakan : '';
+  var tapis = semua.filter(function (a) {
+    var hariMy = a.masa ? new Date(new Date(a.masa).getTime() + 8 * 3600000).toISOString().slice(0, 10) : '';
+    return (!dari || hariMy >= dari) && (!hingga || hariMy <= hingga) && (!emel || a.email === emel) && (!tindakan || a.tindakan === tindakan);
+  }).reverse(); // ditambah mengikut masa, jadi terbaharu dahulu
+  var jumlahHalaman = Math.max(1, Math.ceil(tapis.length / SAIZ_HALAMAN_AUDIT));
+  var halaman = Math.min(Math.max(1, Math.floor(Number(payload.halaman) || 1)), jumlahHalaman);
+  function unik(k) {
+    var s = {};
+    semua.forEach(function (a) { if (a[k]) s[a[k]] = true; });
+    return Object.keys(s).sort();
+  }
+  return {
+    log: tapis.slice((halaman - 1) * SAIZ_HALAMAN_AUDIT, halaman * SAIZ_HALAMAN_AUDIT),
+    jumlah: tapis.length, halaman: halaman, jumlah_halaman: jumlahHalaman,
+    emel_ada: unik('email'), tindakan_ada: unik('tindakan')
+  };
+}
+
+function tulisTetapan_(kunci, nilai) {
+  var sheet = dapatkanSpreadsheet_().getSheetByName('Tetapan');
+  var baris = bacaBarisMentah_(sheet, 2);
+  for (var i = 0; i < baris.length; i++) {
+    if (String(baris[i][0]) === kunci) {
+      sheet.getRange(i + 2, 2).setNumberFormat('@').setValue(nilai);
+      _tetapanCache = null;
+      return;
+    }
+  }
+  tambahBaris_(sheet, 'Tetapan', [kunci, nilai]);
+  _tetapanCache = null;
+}
+
+/** Salin Sheet ke folder backup dan kekalkan `backup_simpan` salinan terbaharu (yang lain ke Trash). */
+function buatBackup_(emel, jenis) {
+  return dalamKunci_(function () {
+    _tetapanCache = null;
+    var ss = dapatkanSpreadsheet_();
+    var folder;
+    var id = String(tetapan_().backup_folder_id || '').trim();
+    if (!id) throw ralat_('BACKUP_GAGAL', 'Folder backup belum dicipta. Run setupSystem dalam Apps Script.');
+    try { folder = DriveApp.getFolderById(id); } catch (e) {
+      throw ralat_('BACKUP_GAGAL', 'Folder backup tidak dijumpai. Run setupSystem semula.');
+    }
+    var kini = new Date();
+    var nama = AWALAN_BACKUP + new Date(kini.getTime() + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '');
+    DriveApp.getFileById(ss.getId()).makeCopy(nama, folder);
+
+    var salinan = [];
+    var iter = folder.getFiles();
+    while (iter.hasNext()) {
+      var f = iter.next();
+      if (f.getName().indexOf(AWALAN_BACKUP) === 0) salinan.push(f);
+    }
+    salinan.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; }); // nama mengandungi tarikh dan masa
+    var simpan = tetapanNombor_('backup_simpan', 8);
+    salinan.slice(simpan).forEach(function (f) { f.setTrashed(true); });
+
+    tulisTetapan_('backup_terakhir', kini.toISOString());
+    var kekal = Math.min(salinan.length, simpan);
+    auditTulis_(emel, 'BACKUP', 'Sheet', '', jenis + ': ' + nama + ' (' + kekal + ' salinan disimpan)');
+    return { terakhir: kini.toISOString(), nama: nama, bil_salinan: kekal, simpan: simpan };
+  });
+}
+
+function aksiBackupStatus_() {
+  var t = tetapan_();
+  return { terakhir: t.backup_terakhir || '', simpan: tetapanNombor_('backup_simpan', 8) };
+}
+
+function aksiBackupSekarang_(payload, ctx) {
+  return buatBackup_(ctx.pengguna.email, 'manual');
+}
+
+// ============================================================================
 // 9. ROUTER (TRD seksyen 4): satu endpoint POST {action, token, payload} -> {ok, data|error}
 // ============================================================================
 
@@ -1322,8 +1876,40 @@ var ACTIONS = {
   'pesakit.create': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitCreate_ },
   'pesakit.createBatch': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitCreateBatch_ },
   'pesakit.update': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitUpdate_ },
-  'pesakit.delete': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitDelete_ }
+  'pesakit.delete': { roles: ['ADMIN'], tulis: true, handler: aksiPesakitDelete_ },
+  // Agregat sahaja (tiada nama/MRN): boleh dibaca Pemerhati. cache = disimpan 5 minit (BSD Pesakit).
+  'borang.pilihan': { roles: SEMUA_ROLE, cache: true, handler: aksiBorangPilihan_ },
+  'borangBulanan': { roles: SEMUA_ROLE, cache: true, handler: aksiBorangBulanan_ },
+  'borangTahunan': { roles: SEMUA_ROLE, cache: true, handler: aksiBorangTahunan_ },
+  'dashboard': { roles: SEMUA_ROLE, cache: true, handler: aksiDashboard_ },
+  'import.pesakit': { roles: ['ADMIN'], tulis: true, handler: aksiImportPesakit_ },
+  'import.kiraan': { roles: ['ADMIN'], tulis: true, handler: aksiImportKiraan_ },
+  'audit.list': { roles: ['ADMIN'], handler: aksiAuditList_ },
+  'backup.status': { roles: ['ADMIN'], handler: aksiBackupStatus_ },
+  'backup.sekarang': { roles: ['ADMIN'], tulis: true, handler: aksiBackupSekarang_ }
 };
+
+// Cache agregat. Setiap tindakan tulis menukar "versi data", jadi angka tidak basi selepas Admin menyimpan.
+// Suntingan terus dalam Sheet hanya kelihatan selepas cache tamat (5 minit).
+var CACHE_AGREGAT_SAAT = 300;
+
+function versiData_() {
+  var cache = CacheService.getScriptCache();
+  var v = cache.get('versi_data');
+  if (!v) { v = Utilities.getUuid().slice(0, 8); cache.put('versi_data', v, HAD_CACHE_SAAT); }
+  return v;
+}
+
+function denganCache_(action, payload, fn) {
+  var cache = CacheService.getScriptCache();
+  var kunci = 'r_' + versiData_() + '_' + sha256Hex_(action + JSON.stringify([payload.wad_kod, payload.tahun, payload.bulan]));
+  var ada = cache.get(kunci);
+  if (ada) return JSON.parse(ada);
+  var data = fn();
+  var teks = JSON.stringify(data);
+  if (teks.length < 90000) cache.put(kunci, teks, CACHE_AGREGAT_SAAT); // had 100KB setiap kunci
+  return data;
+}
 
 function laksana_(req) {
   _tetapanCache = null;
@@ -1336,7 +1922,14 @@ function laksana_(req) {
     var ctx = { token: req.token, pengguna: null };
     // Auth DAHULU, di luar kunci: pemanggil tanpa kebenaran tak boleh berebut LockService.
     if (def.roles) ctx.pengguna = requireRole_(req.token, def.roles);
-    var data = def.tulis ? dalamKunci_(function () { return def.handler(payload, ctx); }) : def.handler(payload, ctx);
+    var jalan = function () { return def.handler(payload, ctx); };
+    var data;
+    if (def.tulis) {
+      data = dalamKunci_(jalan);
+      CacheService.getScriptCache().remove('versi_data');
+    } else {
+      data = def.cache ? denganCache_(req.action, payload, jalan) : jalan();
+    }
     return { ok: true, data: data };
   } catch (e) {
     if (e && e._api) {
